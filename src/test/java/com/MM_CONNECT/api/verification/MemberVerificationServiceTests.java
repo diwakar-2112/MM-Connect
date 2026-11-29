@@ -3,6 +3,9 @@ package com.MM_CONNECT.api.verification;
 import com.MM_CONNECT.api.admin.AuditEventRepository;
 import com.MM_CONNECT.api.auth.User;
 import com.MM_CONNECT.api.auth.UserRepository;
+import com.MM_CONNECT.api.matching.MatchProfileRepository;
+import com.MM_CONNECT.api.profile.PartnerPreferenceRepository;
+import com.MM_CONNECT.api.profile.Profile;
 import com.MM_CONNECT.api.profile.ProfileRepository;
 import com.MM_CONNECT.api.profile.ProfileWriter;
 import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
@@ -90,6 +93,27 @@ public class MemberVerificationServiceTests {
         assertFalse(status.profileLocked());
         assertEquals("PENDING", status.status());
         assertEquals(payload(), status.pendingSubmission());
+    }
+
+    @Test
+    void rangeSurvivesReviewSerializationAndReplacesTheExactIncome() {
+        var exact = payload();
+        var range = codec.decode(codec.encode(exact)
+                .replace("\"annualIncomeInr\":1000000", "\"annualIncomeInr\":\"7-8 LPA\""));
+        var approvedPayload = codec.decode(codec.encode(range));
+
+        var profile = new Profile();
+        profile.setAnnualIncome(1000000L);
+        when(profiles.findById(userId)).thenReturn(Optional.of(profile));
+        var actualWriter = new ProfileWriter(profiles,
+                mock(PartnerPreferenceRepository.class), mock(MatchProfileRepository.class));
+        actualWriter.write(userId, approvedPayload, true);
+        assertNull(profile.getAnnualIncome());
+        assertEquals("7-8 LPA", profile.getAnnualIncomeRange());
+
+        actualWriter.write(userId, exact, true);
+        assertEquals(1000000L, profile.getAnnualIncome());
+        assertNull(profile.getAnnualIncomeRange());
     }
 
     @Test

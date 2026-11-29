@@ -7,9 +7,11 @@ import com.MM_CONNECT.api.connection.ConnectionRequestRepository;
 import com.MM_CONNECT.api.matching.UserInteractionRepository;
 import com.MM_CONNECT.api.media.PhotoUploadService;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
+import com.MM_CONNECT.api.profile.dto.OnboardingResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.support.WebDataBinderFactory;
@@ -23,7 +25,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
@@ -34,6 +39,7 @@ class ProfileControllerTests {
     private UserRepository users;
     private ProfileRepository profiles;
     private ProfilePhotoRepository photos;
+    private OnboardingManagerService onboarding;
     private MockMvc mvc;
 
     @BeforeEach
@@ -45,8 +51,9 @@ class ProfileControllerTests {
         var photoUrls = mock(PhotoUploadService.class);
         var service = new ProfileViewService(users, profiles, mock(UserInteractionRepository.class),
                 mock(ConnectionRequestRepository.class), photos, photoUrls);
+        onboarding = mock(OnboardingManagerService.class);
         var controller = new ProfileController(profiles, preferences, photos, photoUrls,
-                mock(OnboardingManagerService.class), service);
+                onboarding, service);
 
         User viewer = new User(null, "viewer@example.test");
         viewer.setId(viewerId);
@@ -61,7 +68,7 @@ class ProfileControllerTests {
         targetProfile.setUserId(targetId);
         targetProfile.setFullName("Example Partner");
         targetProfile.setDateOfBirth(LocalDate.of(1995, 1, 1));
-        targetProfile.setAnnualIncome(1200000L);
+        targetProfile.setAnnualIncomeRange("12-15 LPA");
         targetProfile.setCurrentState("Maharashtra");
         targetProfile.setNativeDistrict("Sikar");
         targetProfile.setWorkCity("Pune");
@@ -72,12 +79,13 @@ class ProfileControllerTests {
         Profile ownProfile = new Profile();
         ownProfile.setUserId(viewerId);
         ownProfile.setDateOfBirth(LocalDate.of(1990, 2, 1));
+        ownProfile.setAnnualIncome(750000L);
         when(profiles.findById(viewerId)).thenReturn(Optional.of(ownProfile));
         when(preferences.findById(viewerId)).thenReturn(Optional.of(new PartnerPreference()));
         when(photos.findAll()).thenReturn(List.of());
         when(photos.findProfilePhotos(viewerId)).thenReturn(List.of());
 
-        mvc = standaloneSetup(controller)
+        mvc = standaloneSetup(controller, new OnboardingController(onboarding))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
                     @Override
@@ -110,6 +118,7 @@ class ProfileControllerTests {
                 .andExpect(jsonPath("$.profileDetails.email").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.dateOfBirth").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.annualIncome").doesNotExist())
+                .andExpect(jsonPath("$.profileDetails.annualIncomeRange").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.role").doesNotExist())
                 .andExpect(jsonPath("$.partnerPreferences").doesNotExist());
     }
@@ -120,9 +129,52 @@ class ProfileControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.profileDetails.userId").value(viewerId.toString()))
                 .andExpect(jsonPath("$.profileDetails.dateOfBirth").exists())
+                .andExpect(jsonPath("$.profileDetails.annualIncome").value(750000))
                 .andExpect(jsonPath("$.partnerPreferences").exists());
 
         verifyNoInteractions(users);
+    }
+
+    @Test
+    void bothProfileWriteRoutesAcceptLegacySalaryRangeLabels() throws Exception {
+        String payload = """
+                {
+                  "profileCreatedFor": "MYSELF",
+                  "basicDetails": {"fullName": "Example", "gender": "MAN",
+                    "dateOfBirth": "1990-02-01", "maritalStatus": "NEVER_MARRIED"},
+                  "background": {"showCommunityOnProfile": false, "paternalGotra": "Test"},
+                  "educationAndCareer": {"annualIncomeInr": "7-8 LPA"},
+                  "locationAndFamily": {"currentCity": "Pune"},
+                  "lifestyle": {},
+                  "partnerPreferences": {"minAge": 24, "maxAge": 35}
+                }
+                """;
+        var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
+        when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
+        when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
+
+        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isCreated());
+        mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk());
+        verify(onboarding).finalizeSetup(eq(viewerId), argThat(request ->
+                request.educationAndCareer().annualIncomeInr() == null
+                        && "7-8 LPA".equals(request.educationAndCareer().annualIncomeRange())));
+        verify(onboarding).updateExistingProfile(eq(viewerId), argThat(request ->
+                request.educationAndCareer().annualIncomeInr() == null
+                        && "7-8 LPA".equals(request.educationAndCareer().annualIncomeRange())));
+    }
+
+    @Test
+    void meRouteReturnsSavedRangeUnderItsOwnField() throws Exception {
+        var profile = profiles.findById(viewerId).orElseThrow();
+        profile.setAnnualIncome(null);
+        profile.setAnnualIncomeRange("7-8 LPA");
+
+        mvc.perform(get("/v1/profiles/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileDetails.annualIncome").value(nullValue()))
+                .andExpect(jsonPath("$.profileDetails.annualIncomeRange").value("7-8 LPA"));
     }
 
     @Test

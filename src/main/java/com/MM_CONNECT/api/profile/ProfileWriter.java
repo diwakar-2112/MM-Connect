@@ -48,6 +48,7 @@ public class ProfileWriter {
         profile.setProfessionDomain(request.educationAndCareer().professionDomain());
         profile.setEmploymentType(request.educationAndCareer().employmentType());
         profile.setAnnualIncome(request.educationAndCareer().annualIncomeInr());
+        profile.setAnnualIncomeRange(request.educationAndCareer().annualIncomeRange());
 
         profile.setCurrentCity(request.locationAndFamily().currentCity());
         profile.setNativePlace(request.locationAndFamily().nativePlace());

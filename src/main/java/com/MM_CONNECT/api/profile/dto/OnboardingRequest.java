@@ -1,9 +1,13 @@
 package com.MM_CONNECT.api.profile.dto;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -41,8 +45,49 @@ public record OnboardingRequest(
             String professionDomain,
             String employmentType,
             Long annualIncomeInr,
-            @Size(max = 100) String workCity
-    ) {}
+            @Size(max = 100) String workCity,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Size(max = 100) String annualIncomeRange
+    ) {
+        public EducationAndCareer {
+            if (annualIncomeRange != null && annualIncomeRange.isBlank()) annualIncomeRange = null;
+            if (annualIncomeInr != null && annualIncomeRange != null) {
+                throw new IllegalArgumentException("Provide either an exact annual income or an annual income range.");
+            }
+        }
+
+        public EducationAndCareer(String highestQualification, String fieldOfStudy, String professionDomain,
+                                  String employmentType, Long annualIncomeInr, String workCity) {
+            this(highestQualification, fieldOfStudy, professionDomain, employmentType, annualIncomeInr, workCity, null);
+        }
+
+        @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
+        public static EducationAndCareer fromJson(
+                @JsonProperty("highestQualification") String highestQualification,
+                @JsonProperty("fieldOfStudy") String fieldOfStudy,
+                @JsonProperty("professionDomain") String professionDomain,
+                @JsonProperty("employmentType") String employmentType,
+                @JsonProperty("annualIncomeInr") Object income,
+                @JsonProperty("workCity") String workCity,
+                @JsonProperty("annualIncomeRange") String annualIncomeRange) {
+            // Existing Flutter versions send their selected dropdown label in annualIncomeInr.
+            if (income instanceof String text && !text.isBlank() && !text.strip().matches("[+-]?\\d+")) {
+                if (annualIncomeRange != null && !annualIncomeRange.equals(text)) {
+                    throw new IllegalArgumentException("The supplied annual income ranges differ.");
+                }
+                annualIncomeRange = text;
+                income = null;
+            }
+            return new EducationAndCareer(highestQualification, fieldOfStudy, professionDomain, employmentType,
+                    parseExactIncome(income), workCity, annualIncomeRange);
+        }
+
+        private static Long parseExactIncome(Object income) {
+            if (income == null) return null;
+            if (income instanceof String text) return text.isBlank() ? null : Long.valueOf(text.strip());
+            if (income instanceof Number number) return new BigDecimal(number.toString()).longValueExact();
+            throw new IllegalArgumentException("Annual income must be a whole rupee amount or a range label.");
+        }
+    }
 
     public record LocationAndFamily(
             @NotBlank String currentCity,

@@ -1,5 +1,6 @@
 package com.MM_CONNECT.api.profile;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -73,6 +74,9 @@ public class Profile {
 
     @Column(name = "annual_income")
     private Long annualIncome;
+
+    @Column(name = "annual_income_range", length = 100)
+    private String annualIncomeRange;
 
     @Column(name = "current_city", length = 100, nullable = false)
     private String currentCity;
@@ -191,6 +195,10 @@ public class Profile {
 
     public Long getAnnualIncome() { return annualIncome; }
     public void setAnnualIncome(Long annualIncome) { this.annualIncome = annualIncome; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getAnnualIncomeRange() { return annualIncomeRange; }
+    public void setAnnualIncomeRange(String annualIncomeRange) { this.annualIncomeRange = annualIncomeRange; }
 
     public String getCurrentCity() { return currentCity; }
     public void setCurrentCity(String currentCity) { this.currentCity = currentCity; }
