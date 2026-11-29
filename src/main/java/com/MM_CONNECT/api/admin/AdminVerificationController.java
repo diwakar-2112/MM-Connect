@@ -1,5 +1,6 @@
 package com.MM_CONNECT.api.admin;
 
+import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
 import com.MM_CONNECT.api.verification.ReviewStatus;
 import com.MM_CONNECT.api.verification.VerificationDtos;
 import jakarta.validation.Valid;
@@ -57,6 +58,18 @@ public class AdminVerificationController {
             @PathVariable UUID reviewId, @Valid @RequestBody VerificationDtos.RequestChanges request) {
         return privateResponse(verification.decide(actorId, reviewId, request.expectedVersion(),
                 ReviewStatus.CHANGES_REQUIRED, request.feedback()));
+    }
+
+    @PostMapping("/verifications/{reviewId}/photos/{photoId}/approve")
+    public ResponseEntity<VerificationDtos.PhotoDecisionResult> approvePhoto(@AuthenticationPrincipal UUID actorId,
+            @PathVariable UUID reviewId, @PathVariable UUID photoId) {
+        return privateResponse(verification.decidePhoto(actorId, reviewId, photoId, ModerationDecision.APPROVED));
+    }
+
+    @PostMapping("/verifications/{reviewId}/photos/{photoId}/reject")
+    public ResponseEntity<VerificationDtos.PhotoDecisionResult> rejectPhoto(@AuthenticationPrincipal UUID actorId,
+            @PathVariable UUID reviewId, @PathVariable UUID photoId) {
+        return privateResponse(verification.decidePhoto(actorId, reviewId, photoId, ModerationDecision.REJECTED));
     }
 
     private <T> ResponseEntity<T> privateResponse(T body) {

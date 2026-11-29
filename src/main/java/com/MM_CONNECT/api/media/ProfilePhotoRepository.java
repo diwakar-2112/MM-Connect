@@ -12,6 +12,7 @@ import java.util.Optional;
 public interface ProfilePhotoRepository extends JpaRepository<ProfilePhoto, UUID> {
     long countByUserId(UUID userId);
     Optional<ProfilePhoto> findFirstByStorageKey(String storageKey);
+    Optional<ProfilePhoto> findByIdAndUserId(UUID id, UUID userId);
 
     @Query("""
         SELECT p FROM ProfilePhoto p

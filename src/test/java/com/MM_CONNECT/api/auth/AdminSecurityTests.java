@@ -7,6 +7,8 @@ import com.MM_CONNECT.api.admin.auth.*;
 import com.MM_CONNECT.api.auth.dto.TokenResponse;
 import com.MM_CONNECT.api.common.GlobalExceptionHandler;
 import com.MM_CONNECT.api.config.SecurityRuleConfig;
+import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
+import com.MM_CONNECT.api.verification.VerificationDtos.PhotoDecisionResult;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,8 +61,9 @@ class AdminSecurityTests {
         }
         @Bean JwtAuthFilter filter(JwtService jwt, UserRepository users) { return new JwtAuthFilter(jwt, users); }
         @Bean StaffAccessService staff(UserRepository users) { return new StaffAccessService(users); }
-        @Bean AdminVerificationController controller(StaffAccessService staff) {
-            return new AdminVerificationController(mock(AdminVerificationService.class), staff);
+        @Bean AdminVerificationService verification() { return mock(AdminVerificationService.class); }
+        @Bean AdminVerificationController controller(StaffAccessService staff, AdminVerificationService verification) {
+            return new AdminVerificationController(verification, staff);
         }
     }
 
@@ -161,6 +164,35 @@ class AdminSecurityTests {
         user.setRole("ROLE_SUPERADMIN");
         mvc.perform(get("/v1/admin/me").header("Authorization", "Bearer " + jwt.generateRefreshToken(user)))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void photoDecisionsRequireStaffAndReturnThePersistedStatus() throws Exception {
+        UUID reviewId = UUID.randomUUID();
+        UUID photoId = UUID.randomUUID();
+        String path = "/v1/admin/verifications/" + reviewId + "/photos/" + photoId;
+        mvc.perform(post(path + "/approve"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path + "/reject").header("Authorization", "Bearer " + jwt.generateAccessToken(user)))
+                .andExpect(status().isUnauthorized());
+
+        user.setRole("ROLE_ADMIN");
+        staff.setPasswordChangeRequired(true);
+        mvc.perform(post(path + "/approve").header("Authorization", staffAuthorization()))
+                .andExpect(status().isForbidden());
+        var verification = context.getBean(AdminVerificationService.class);
+        verifyNoInteractions(verification);
+
+        staff.setPasswordChangeRequired(false);
+        when(verification.decidePhoto(user.getId(), reviewId, photoId, ModerationDecision.APPROVED))
+                .thenReturn(new PhotoDecisionResult(photoId, "APPROVED"));
+        when(verification.decidePhoto(user.getId(), reviewId, photoId, ModerationDecision.REJECTED))
+                .thenReturn(new PhotoDecisionResult(photoId, "REJECTED"));
+        mvc.perform(post(path + "/approve").header("Authorization", staffAuthorization()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.photoId").value(photoId.toString()))
+                .andExpect(jsonPath("$.moderationStatus").value("APPROVED"));
+        mvc.perform(post(path + "/reject").header("Authorization", staffAuthorization()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.moderationStatus").value("REJECTED"));
     }
 
     @Test

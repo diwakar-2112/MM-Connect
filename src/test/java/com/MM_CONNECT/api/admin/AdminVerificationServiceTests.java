@@ -3,12 +3,15 @@ package com.MM_CONNECT.api.admin;
 import com.MM_CONNECT.api.auth.User;
 import com.MM_CONNECT.api.auth.UserRepository;
 import com.MM_CONNECT.api.media.PhotoUploadService;
+import com.MM_CONNECT.api.media.ProfilePhoto;
+import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
 import com.MM_CONNECT.api.profile.ProfileWriter;
 import com.MM_CONNECT.api.verification.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -25,6 +28,7 @@ class AdminVerificationServiceTests {
     private final UUID reviewId = UUID.randomUUID();
     private UserRepository users;
     private ProfileReviewRepository reviews;
+    private ProfilePhotoRepository photos;
     private ProfileWriter writer;
     private AuditEventRepository audit;
     private AdminVerificationService service;
@@ -38,6 +42,7 @@ class AdminVerificationServiceTests {
     void setup() {
         users = mock(UserRepository.class);
         reviews = mock(ProfileReviewRepository.class);
+        photos = mock(ProfilePhotoRepository.class);
         writer = mock(ProfileWriter.class);
         audit = mock(AuditEventRepository.class);
         access = new StaffAccessService(users);
@@ -50,7 +55,7 @@ class AdminVerificationServiceTests {
         when(reviews.findReviewUserId(reviewId)).thenReturn(Optional.of(memberId));
         when(reviews.findById(reviewId)).thenReturn(Optional.of(review));
         service = new AdminVerificationService(access, users, reviews, codec, writer, audit,
-                mock(ProfilePhotoRepository.class), mock(PhotoUploadService.class));
+                photos, mock(PhotoUploadService.class));
     }
 
     @ParameterizedTest
@@ -61,6 +66,7 @@ class AdminVerificationServiceTests {
         assertTrue(member.isVerified());
         assertNotNull(member.getFirstApprovedAt());
         assertEquals(ReviewStatus.APPROVED, result.status());
+        verifyNoInteractions(photos);
         verify(writer).write(memberId, MemberVerificationServiceTests.payload(), true);
         verify(audit).save(any(AuditEvent.class));
         var order = inOrder(users, reviews);
@@ -119,5 +125,49 @@ class AdminVerificationServiceTests {
         assertFalse(member.isVerified());
         assertNull(member.getFirstApprovedAt());
         assertEquals(ReviewStatus.CHANGES_REQUIRED, review.getStatus());
+    }
+
+    @ParameterizedTest
+    @EnumSource(ModerationDecision.class)
+    void decidesOnlyTheSelectedPhotoEvenAfterProfileApproval(ModerationDecision decision) {
+        UUID photoId = UUID.randomUUID();
+        var photo = new ProfilePhoto(memberId, "test-photo-key", true);
+        when(photos.findByIdAndUserId(photoId, memberId)).thenReturn(Optional.of(photo));
+        member.setVerified(true);
+        review.decide(ReviewStatus.APPROVED, actorId, null);
+
+        var result = service.decidePhoto(actorId, reviewId, photoId, decision);
+
+        assertEquals(photoId, result.photoId());
+        assertEquals(decision.name(), result.moderationStatus());
+        assertEquals(decision.name(), photo.getModerationStatus());
+        assertTrue(member.isVerified());
+        assertEquals(ReviewStatus.APPROVED, review.getStatus());
+        verifyNoInteractions(writer);
+        var order = inOrder(users, photos, audit);
+        order.verify(users).findByIdForUpdate(memberId);
+        order.verify(photos).findByIdAndUserId(photoId, memberId);
+        order.verify(audit).save(argThat(event -> photoId.equals(ReflectionTestUtils.getField(event, "photoId"))
+                && ("PHOTO_" + decision.name()).equals(ReflectionTestUtils.getField(event, "action"))));
+
+        var conflict = assertThrows(ResponseStatusException.class,
+                () -> service.decidePhoto(actorId, reviewId, photoId, decision));
+        assertEquals(HttpStatus.CONFLICT, conflict.getStatusCode());
+        assertEquals("PHOTO_ALREADY_REVIEWED", conflict.getBody().getProperties().get("code"));
+        verifyNoMoreInteractions(audit);
+    }
+
+    @Test
+    void rejectsPhotoOutsideReviewOwnerAndSelfReviewWithoutAuditingSuccess() {
+        UUID photoId = UUID.randomUUID();
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> service.decidePhoto(actorId, reviewId, photoId, ModerationDecision.APPROVED)).getStatusCode());
+        verify(photos).findByIdAndUserId(photoId, memberId);
+
+        when(reviews.findReviewUserId(reviewId)).thenReturn(Optional.of(actorId));
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> service.decidePhoto(actorId, reviewId, photoId, ModerationDecision.REJECTED)).getStatusCode());
+        verifyNoMoreInteractions(photos);
+        verifyNoInteractions(audit, writer);
     }
 }

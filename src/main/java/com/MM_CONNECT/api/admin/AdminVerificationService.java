@@ -3,6 +3,7 @@ package com.MM_CONNECT.api.admin;
 import com.MM_CONNECT.api.auth.User;
 import com.MM_CONNECT.api.auth.UserRepository;
 import com.MM_CONNECT.api.media.PhotoUploadService;
+import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
 import com.MM_CONNECT.api.profile.ProfileWriter;
 import com.MM_CONNECT.api.verification.*;
@@ -65,6 +66,28 @@ public class AdminVerificationService {
     }
 
     @Transactional
+    public VerificationDtos.PhotoDecisionResult decidePhoto(UUID actorId, UUID reviewId, UUID photoId,
+                                                             ModerationDecision decision) {
+        access.requireReviewer(actorId);
+        UUID userId = reviews.findReviewUserId(reviewId).orElseThrow(this::notFound);
+        if (actorId.equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot review your own photo.");
+        }
+        // Read the photo after taking the same account lock used for uploads and profile decisions.
+        lockActiveMember(userId);
+        var photo = photos.findByIdAndUserId(photoId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo not found."));
+        if (!"PENDING".equals(photo.getModerationStatus())) {
+            var error = new ResponseStatusException(HttpStatus.CONFLICT, "Photo already reviewed. Reload the gallery.");
+            error.getBody().setProperty("code", "PHOTO_ALREADY_REVIEWED");
+            throw error;
+        }
+        photo.decideModeration(decision);
+        audit.save(new AuditEvent(actorId, userId, reviewId, photoId, "PHOTO_" + decision.name()));
+        return new VerificationDtos.PhotoDecisionResult(photoId, photo.getModerationStatus());
+    }
+
+    @Transactional
     public VerificationDtos.QueueItem decide(UUID actorId, UUID reviewId, long expectedVersion,
                                              ReviewStatus decision, String feedback) {
         access.requireReviewer(actorId);
@@ -80,9 +103,7 @@ public class AdminVerificationService {
         if (actorId.equals(userId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot review your own profile.");
         }
-        User member = users.findByIdForUpdate(userId)
-                .filter(u -> u.isActive() && u.getDeletedAt() == null)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Member account is not active."));
+        User member = lockActiveMember(userId);
         ProfileReview review = reviews.findById(reviewId).orElseThrow(this::notFound);
         if (review.getStatus() != ReviewStatus.PENDING || review.getVersion() != expectedVersion) {
             var error = new ResponseStatusException(HttpStatus.CONFLICT, "Review changed. Reload before deciding.");
@@ -106,6 +127,12 @@ public class AdminVerificationService {
     private VerificationDtos.QueueItem item(ProfileReview review) {
         return new VerificationDtos.QueueItem(review.getId(), review.getUserId(), review.getStatus(),
                 review.getSubmittedAt(), review.getVersion());
+    }
+
+    private User lockActiveMember(UUID userId) {
+        return users.findByIdForUpdate(userId)
+                .filter(u -> u.isActive() && u.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Member account is not active."));
     }
 
     private ResponseStatusException notFound() {

@@ -1,0 +1,22 @@
+# Allow only build inputs; never send the workspace or local credentials to Docker.
+**
+!pom.xml
+!src/
+!src/main/
+!src/main/java/
+!src/main/java/**
+!src/main/resources/
+!src/main/resources/application-prod.yml
+!src/main/resources/db/
+!src/main/resources/db/migration/
+!src/main/resources/db/migration/*.sql
+src/main/resources/application.yml
+src/main/resources/application-local*
+src/main/resources/application-dev*
+src/main/resources/static/**
+**/firebase-admin*.json
+**/.env*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

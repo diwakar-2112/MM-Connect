@@ -22,6 +22,7 @@ public final class VerificationDtos {
                                UUID reviewerId, Instant reviewedAt, String feedback,
                                List<ReviewPhoto> photos) {}
     public record ReviewPhoto(UUID photoId, String photoUrl, String moderationStatus, boolean isPrimary) {}
+    public record PhotoDecisionResult(UUID photoId, String moderationStatus) {}
     public record Approve(@NotNull @PositiveOrZero Long expectedVersion) {}
     public record RequestChanges(@NotNull @PositiveOrZero Long expectedVersion,
                                  @NotBlank @Size(max = 1000) String feedback) {}
