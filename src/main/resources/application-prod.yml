@@ -1,0 +1,84 @@
+# Complete production configuration: Docker deliberately excludes local application.yml.
+spring:
+  application:
+    name: mm-connect-api
+  docker:
+    compose:
+      enabled: false
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 10000
+  mvc:
+    problemdetails:
+      enabled: true
+  web:
+    resources:
+      add-mappings: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    validate-on-migrate: true
+    baseline-on-migrate: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  port: 8080
+  shutdown: graceful
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+    include-stacktrace: never
+  tomcat:
+    threads:
+      max: 20
+      min-spare: 2
+    max-connections: 100
+    accept-count: 20
+
+security:
+  jwt:
+    secret-key: ${JWT_SECRET}
+    access-token-expiration-minutes: 15
+    refresh-token-expiration-days: 30
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  staff:
+    bootstrap:
+      enabled: ${STAFF_BOOTSTRAP_ENABLED:false}
+      username: ${STAFF_BOOTSTRAP_USERNAME:}
+      password: ${STAFF_BOOTSTRAP_PASSWORD:}
+
+firebase:
+  credentials-location: file:/run/secrets/firebase-admin.json
+
+cloud:
+  storage:
+    endpoint: ${S3_ENDPOINT:}
+    region: ${S3_REGION}
+    bucket: ${S3_BUCKET}
+    credentials-mode: default
+    path-style-access-enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

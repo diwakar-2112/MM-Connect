@@ -1,0 +1,22 @@
+{
+    email {$ACME_EMAIL}
+    admin off
+}
+
+{$API_DOMAIN} {
+    header -Server
+    request_body {
+        max_size 1MB
+    }
+    @api path /v1/* /actuator/health
+    handle @api {
+        reverse_proxy api:8080 {
+            # Spring should trust Caddy's X-Forwarded-* values, not client-supplied aliases.
+            header_up -Forwarded
+            header_up -X-Forwarded-Prefix
+        }
+    }
+    handle {
+        respond "Not found" 404
+    }
+}

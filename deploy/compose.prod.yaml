@@ -1,0 +1,125 @@
+name: mm-connect-testing
+
+x-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mmconnect
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set a private database admin password}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?Set a different private application database password}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=20
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./postgres/01-create-app-user.sh
+        target: /docker-entrypoint-initdb.d/01-create-app-user.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U mmconnect -d mmconnect']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    mem_limit: 192m
+    memswap_limit: 384m
+    logging: *bounded-logging
+
+  api:
+    image: ${APP_IMAGE:?Set the versioned API image built outside this server}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/mmconnect
+      DB_USERNAME: mmconnect
+      DB_PASSWORD: ${DB_PASSWORD:?Set the application database password}
+      JWT_SECRET: ${JWT_SECRET:?Set a private random JWT signing secret}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      S3_REGION: ${S3_REGION:?Set the S3 bucket region}
+      S3_BUCKET: ${S3_BUCKET:?Set the private S3 bucket name}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set a least-privilege storage access key}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set its private storage secret key}
+      AWS_EC2_METADATA_DISABLED: "true"
+      STAFF_BOOTSTRAP_ENABLED: ${STAFF_BOOTSTRAP_ENABLED:-false}
+      STAFF_BOOTSTRAP_USERNAME: ${STAFF_BOOTSTRAP_USERNAME:-}
+      STAFF_BOOTSTRAP_PASSWORD: ${STAFF_BOOTSTRAP_PASSWORD:-}
+      JAVA_TOOL_OPTIONS: >-
+        -Xms64m -Xmx224m -XX:MaxMetaspaceSize=128m
+        -XX:MaxDirectMemorySize=32m -XX:ReservedCodeCacheSize=48m
+        -Xss512k -XX:+ExitOnOutOfMemoryError
+    volumes:
+      - type: bind
+        source: ${FIREBASE_CREDENTIALS_FILE:?Set the absolute Firebase credential file path}
+        target: /run/secrets/firebase-admin.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [web, data]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    memswap_limit: 768m
+    stop_grace_period: 40s
+    logging: *bounded-logging
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set the API hostname, without scheme or path}
+      ACME_EMAIL: ${ACME_EMAIL:?Set a certificate notification email}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [web]
+    mem_limit: 96m
+    memswap_limit: 128m
+    logging: *bounded-logging
+
+networks:
+  web:
+  data:
+    internal: true
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

@@ -13,8 +13,8 @@ import java.io.InputStream;
 @Configuration
 public class FirebaseSetupConfig {
 
-    // Spring organically loads the file from the resources folder
-    @Value("classpath:firebase-admin.json")
+    // Local classpath default; production mounts a private file outside the image.
+    @Value("${firebase.credentials-location:classpath:firebase-admin.json}")
     private Resource firebaseSecretFile;
 
     @PostConstruct
