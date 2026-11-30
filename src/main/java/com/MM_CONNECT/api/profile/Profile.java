@@ -1,5 +1,6 @@
 package com.MM_CONNECT.api.profile;
 
+import com.MM_CONNECT.api.profile.dto.EducationLevel;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -65,6 +66,18 @@ public class Profile {
 
     @Column(name = "field_of_study", length = 100)
     private String fieldOfStudy;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "high_school", columnDefinition = "jsonb")
+    private EducationLevel highSchool;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "senior_secondary", columnDefinition = "jsonb")
+    private EducationLevel seniorSecondary;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "graduation", columnDefinition = "jsonb")
+    private EducationLevel graduation;
 
     @Column(name = "profession_domain", length = 100)
     private String professionDomain;
@@ -186,6 +199,18 @@ public class Profile {
 
     public String getFieldOfStudy() { return fieldOfStudy; }
     public void setFieldOfStudy(String fieldOfStudy) { this.fieldOfStudy = fieldOfStudy; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public EducationLevel getHighSchool() { return highSchool; }
+    public void setHighSchool(EducationLevel highSchool) { this.highSchool = highSchool; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public EducationLevel getSeniorSecondary() { return seniorSecondary; }
+    public void setSeniorSecondary(EducationLevel seniorSecondary) { this.seniorSecondary = seniorSecondary; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public EducationLevel getGraduation() { return graduation; }
+    public void setGraduation(EducationLevel graduation) { this.graduation = graduation; }
 
     public String getProfessionDomain() { return professionDomain; }
     public void setProfessionDomain(String professionDomain) { this.professionDomain = professionDomain; }

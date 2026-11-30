@@ -8,6 +8,7 @@ import com.MM_CONNECT.api.profile.PartnerPreferenceRepository;
 import com.MM_CONNECT.api.profile.Profile;
 import com.MM_CONNECT.api.profile.ProfileRepository;
 import com.MM_CONNECT.api.profile.ProfileWriter;
+import com.MM_CONNECT.api.profile.dto.EducationLevel;
 import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -114,6 +115,32 @@ public class MemberVerificationServiceTests {
         actualWriter.write(userId, exact, true);
         assertEquals(1000000L, profile.getAnnualIncome());
         assertNull(profile.getAnnualIncomeRange());
+    }
+
+    @Test
+    void educationSurvivesReviewSerializationAndOldSubmissionsPreserveSavedLevels() {
+        var legacy = payload();
+        var education = new OnboardingRequest.EducationAndCareer("BACHELORS", "SCIENCE", "SOFTWARE", "EMPLOYED",
+                1000000L, "Pune", null,
+                new EducationLevel("Example School", EducationLevel.ScoreType.PERCENTAGE, "85.5"),
+                new EducationLevel("Example Senior School", EducationLevel.ScoreType.PERCENTAGE, "90"),
+                new EducationLevel("Example College", EducationLevel.ScoreType.GRADE, "A"));
+        var request = new OnboardingRequest(legacy.profileCreatedFor(), legacy.basicDetails(), legacy.background(),
+                education, legacy.locationAndFamily(), legacy.lifestyle(), legacy.partnerPreferences());
+        var approved = codec.decode(codec.encode(request));
+        assertEquals(education, approved.educationAndCareer());
+
+        var profile = new Profile();
+        when(profiles.findById(userId)).thenReturn(Optional.of(profile));
+        var actualWriter = new ProfileWriter(profiles,
+                mock(PartnerPreferenceRepository.class), mock(MatchProfileRepository.class));
+        actualWriter.write(userId, approved, true);
+        actualWriter.write(userId, codec.decode(codec.encode(legacy)), true);
+
+        assertEquals(education.highSchool(), profile.getHighSchool());
+        assertEquals(education.seniorSecondary(), profile.getSeniorSecondary());
+        assertEquals(education.graduation(), profile.getGraduation());
+        verify(profiles, times(2)).save(profile);
     }
 
     @Test

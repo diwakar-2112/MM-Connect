@@ -46,7 +46,10 @@ public record OnboardingRequest(
             String employmentType,
             Long annualIncomeInr,
             @Size(max = 100) String workCity,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Size(max = 100) String annualIncomeRange
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Size(max = 100) String annualIncomeRange,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Valid EducationLevel highSchool,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Valid EducationLevel seniorSecondary,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Valid EducationLevel graduation
     ) {
         public EducationAndCareer {
             if (annualIncomeRange != null && annualIncomeRange.isBlank()) annualIncomeRange = null;
@@ -60,6 +63,12 @@ public record OnboardingRequest(
             this(highestQualification, fieldOfStudy, professionDomain, employmentType, annualIncomeInr, workCity, null);
         }
 
+        public EducationAndCareer(String highestQualification, String fieldOfStudy, String professionDomain,
+                                  String employmentType, Long annualIncomeInr, String workCity, String annualIncomeRange) {
+            this(highestQualification, fieldOfStudy, professionDomain, employmentType, annualIncomeInr, workCity,
+                    annualIncomeRange, null, null, null);
+        }
+
         @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
         public static EducationAndCareer fromJson(
                 @JsonProperty("highestQualification") String highestQualification,
@@ -68,7 +77,10 @@ public record OnboardingRequest(
                 @JsonProperty("employmentType") String employmentType,
                 @JsonProperty("annualIncomeInr") Object income,
                 @JsonProperty("workCity") String workCity,
-                @JsonProperty("annualIncomeRange") String annualIncomeRange) {
+                @JsonProperty("annualIncomeRange") String annualIncomeRange,
+                @JsonProperty("highSchool") EducationLevel highSchool,
+                @JsonProperty("seniorSecondary") EducationLevel seniorSecondary,
+                @JsonProperty("graduation") EducationLevel graduation) {
             // Existing Flutter versions send their selected dropdown label in annualIncomeInr.
             if (income instanceof String text && !text.isBlank() && !text.strip().matches("[+-]?\\d+")) {
                 if (annualIncomeRange != null && !annualIncomeRange.equals(text)) {
@@ -78,7 +90,7 @@ public record OnboardingRequest(
                 income = null;
             }
             return new EducationAndCareer(highestQualification, fieldOfStudy, professionDomain, employmentType,
-                    parseExactIncome(income), workCity, annualIncomeRange);
+                    parseExactIncome(income), workCity, annualIncomeRange, highSchool, seniorSecondary, graduation);
         }
 
         private static Long parseExactIncome(Object income) {

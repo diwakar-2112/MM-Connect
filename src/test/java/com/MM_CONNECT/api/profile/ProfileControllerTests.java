@@ -7,9 +7,12 @@ import com.MM_CONNECT.api.connection.ConnectionRequestRepository;
 import com.MM_CONNECT.api.matching.UserInteractionRepository;
 import com.MM_CONNECT.api.media.PhotoUploadService;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
+import com.MM_CONNECT.api.profile.dto.EducationLevel;
+import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
 import com.MM_CONNECT.api.profile.dto.OnboardingResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,8 +27,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.mockito.Mockito.*;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -33,6 +37,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 class ProfileControllerTests {
+
+    private static final String PROFILE_PAYLOAD = """
+            {
+              "profileCreatedFor": "MYSELF",
+              "basicDetails": {"fullName": "Example", "gender": "MAN",
+                "dateOfBirth": "1990-02-01", "maritalStatus": "NEVER_MARRIED"},
+              "background": {"showCommunityOnProfile": false, "paternalGotra": "Test"},
+              "educationAndCareer": %s,
+              "locationAndFamily": {"currentCity": "Pune"},
+              "lifestyle": {},
+              "partnerPreferences": {"minAge": 24, "maxAge": 35}
+            }
+            """;
 
     private final UUID viewerId = UUID.randomUUID();
     private final UUID targetId = UUID.randomUUID();
@@ -69,6 +86,7 @@ class ProfileControllerTests {
         targetProfile.setFullName("Example Partner");
         targetProfile.setDateOfBirth(LocalDate.of(1995, 1, 1));
         targetProfile.setAnnualIncomeRange("12-15 LPA");
+        targetProfile.setGraduation(new EducationLevel("Example College", EducationLevel.ScoreType.GRADE, "A"));
         targetProfile.setCurrentState("Maharashtra");
         targetProfile.setNativeDistrict("Sikar");
         targetProfile.setWorkCity("Pune");
@@ -119,6 +137,7 @@ class ProfileControllerTests {
                 .andExpect(jsonPath("$.profileDetails.dateOfBirth").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.annualIncome").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.annualIncomeRange").doesNotExist())
+                .andExpect(jsonPath("$.profileDetails.graduation").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.role").doesNotExist())
                 .andExpect(jsonPath("$.partnerPreferences").doesNotExist());
     }
@@ -130,6 +149,7 @@ class ProfileControllerTests {
                 .andExpect(jsonPath("$.profileDetails.userId").value(viewerId.toString()))
                 .andExpect(jsonPath("$.profileDetails.dateOfBirth").exists())
                 .andExpect(jsonPath("$.profileDetails.annualIncome").value(750000))
+                .andExpect(jsonPath("$.profileDetails.highSchool").doesNotExist())
                 .andExpect(jsonPath("$.partnerPreferences").exists());
 
         verifyNoInteractions(users);
@@ -137,18 +157,7 @@ class ProfileControllerTests {
 
     @Test
     void bothProfileWriteRoutesAcceptLegacySalaryRangeLabels() throws Exception {
-        String payload = """
-                {
-                  "profileCreatedFor": "MYSELF",
-                  "basicDetails": {"fullName": "Example", "gender": "MAN",
-                    "dateOfBirth": "1990-02-01", "maritalStatus": "NEVER_MARRIED"},
-                  "background": {"showCommunityOnProfile": false, "paternalGotra": "Test"},
-                  "educationAndCareer": {"annualIncomeInr": "7-8 LPA"},
-                  "locationAndFamily": {"currentCity": "Pune"},
-                  "lifestyle": {},
-                  "partnerPreferences": {"minAge": 24, "maxAge": 35}
-                }
-                """;
+        String payload = PROFILE_PAYLOAD.formatted("{\"annualIncomeInr\": \"7-8 LPA\"}");
         var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
         when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
         when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
@@ -163,6 +172,63 @@ class ProfileControllerTests {
         verify(onboarding).updateExistingProfile(eq(viewerId), argThat(request ->
                 request.educationAndCareer().annualIncomeInr() == null
                         && "7-8 LPA".equals(request.educationAndCareer().annualIncomeRange())));
+    }
+
+    @Test
+    void bothProfileWriteRoutesAcceptAllEducationLevels() throws Exception {
+        String payload = PROFILE_PAYLOAD.formatted("""
+                {
+                  "highSchool": {"institutionName": "Example School", "scoreType": "Percentage", "scoreValue": "85.5"},
+                  "seniorSecondary": {"institutionName": "Example Senior School", "scoreType": "GRADE", "scoreValue": "A+"},
+                  "graduation": {"institutionName": "Example College", "scoreType": "Grade", "scoreValue": "9/10"}
+                }
+                """);
+        var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
+        when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
+        when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
+
+        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isCreated());
+        mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk());
+
+        var submitted = ArgumentCaptor.forClass(OnboardingRequest.class);
+        verify(onboarding).finalizeSetup(eq(viewerId), submitted.capture());
+        var request = submitted.getValue();
+        verify(onboarding).updateExistingProfile(viewerId, request);
+        var education = request.educationAndCareer();
+        assertEquals(
+                new EducationLevel("Example School", EducationLevel.ScoreType.PERCENTAGE, "85.5"), education.highSchool());
+        assertEquals(
+                new EducationLevel("Example Senior School", EducationLevel.ScoreType.GRADE, "A+"), education.seniorSecondary());
+        assertEquals(
+                new EducationLevel("Example College", EducationLevel.ScoreType.GRADE, "9/10"), education.graduation());
+    }
+
+    @Test
+    void educationValidationRejectsIncompleteLevelsAndInvalidScores() throws Exception {
+        for (String education : List.of(
+                "{\"highSchool\": {\"scoreType\": \"GRADE\", \"scoreValue\": \"A\"}}",
+                "{\"seniorSecondary\": {\"institutionName\": \"Example\", \"scoreType\": \"PERCENTAGE\", \"scoreValue\": \"101\"}}",
+                "{\"graduation\": {\"institutionName\": \"Example\", \"scoreType\": \"MARKS\", \"scoreValue\": \"45\"}}")) {
+            mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON)
+                            .content(PROFILE_PAYLOAD.formatted(education)))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(onboarding);
+    }
+
+    @Test
+    void meRouteReturnsSavedEducationDetails() throws Exception {
+        var profile = profiles.findById(viewerId).orElseThrow();
+        profile.setHighSchool(new EducationLevel("Example School", EducationLevel.ScoreType.PERCENTAGE, "85.5"));
+
+        mvc.perform(get("/v1/profiles/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileDetails.highSchool.institutionName").value("Example School"))
+                .andExpect(jsonPath("$.profileDetails.highSchool.scoreType").value("PERCENTAGE"))
+                .andExpect(jsonPath("$.profileDetails.highSchool.scoreValue").value("85.5"))
+                .andExpect(jsonPath("$.profileDetails.highSchool.percentageScoreValid").doesNotExist());
     }
 
     @Test

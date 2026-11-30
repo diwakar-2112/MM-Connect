@@ -43,12 +43,17 @@ public class ProfileWriter {
         profile.setCommunity(request.background().community());
         profile.setShowCommunity(request.background().showCommunityOnProfile());
 
-        profile.setHighestQualification(request.educationAndCareer().highestQualification());
-        profile.setFieldOfStudy(request.educationAndCareer().fieldOfStudy());
-        profile.setProfessionDomain(request.educationAndCareer().professionDomain());
-        profile.setEmploymentType(request.educationAndCareer().employmentType());
-        profile.setAnnualIncome(request.educationAndCareer().annualIncomeInr());
-        profile.setAnnualIncomeRange(request.educationAndCareer().annualIncomeRange());
+        var education = request.educationAndCareer();
+        profile.setHighestQualification(education.highestQualification());
+        profile.setFieldOfStudy(education.fieldOfStudy());
+        // Older clients and review payloads omit these levels.
+        if (education.highSchool() != null) profile.setHighSchool(education.highSchool());
+        if (education.seniorSecondary() != null) profile.setSeniorSecondary(education.seniorSecondary());
+        if (education.graduation() != null) profile.setGraduation(education.graduation());
+        profile.setProfessionDomain(education.professionDomain());
+        profile.setEmploymentType(education.employmentType());
+        profile.setAnnualIncome(education.annualIncomeInr());
+        profile.setAnnualIncomeRange(education.annualIncomeRange());
 
         profile.setCurrentCity(request.locationAndFamily().currentCity());
         profile.setNativePlace(request.locationAndFamily().nativePlace());
