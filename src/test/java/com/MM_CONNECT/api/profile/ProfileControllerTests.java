@@ -10,6 +10,7 @@ import com.MM_CONNECT.api.media.ProfilePhotoRepository;
 import com.MM_CONNECT.api.profile.dto.EducationLevel;
 import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
 import com.MM_CONNECT.api.profile.dto.OnboardingResponse;
+import com.MM_CONNECT.api.profile.dto.SiblingDetail;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -87,6 +88,9 @@ class ProfileControllerTests {
         targetProfile.setDateOfBirth(LocalDate.of(1995, 1, 1));
         targetProfile.setAnnualIncomeRange("12-15 LPA");
         targetProfile.setGraduation(new EducationLevel("Example College", EducationLevel.ScoreType.GRADE, "A"));
+        targetProfile.setFatherName("Example Father");
+        targetProfile.setMotherName("Example Mother");
+        targetProfile.setSiblingDetails(List.of(new SiblingDetail(SiblingDetail.Relation.BROTHER, "Example Brother", null)));
         targetProfile.setCurrentState("Maharashtra");
         targetProfile.setNativeDistrict("Sikar");
         targetProfile.setWorkCity("Pune");
@@ -138,6 +142,9 @@ class ProfileControllerTests {
                 .andExpect(jsonPath("$.profileDetails.annualIncome").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.annualIncomeRange").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.graduation").doesNotExist())
+                .andExpect(jsonPath("$.profileDetails.fatherName").doesNotExist())
+                .andExpect(jsonPath("$.profileDetails.motherName").doesNotExist())
+                .andExpect(jsonPath("$.profileDetails.siblingDetails").doesNotExist())
                 .andExpect(jsonPath("$.profileDetails.role").doesNotExist())
                 .andExpect(jsonPath("$.partnerPreferences").doesNotExist());
     }
@@ -150,6 +157,7 @@ class ProfileControllerTests {
                 .andExpect(jsonPath("$.profileDetails.dateOfBirth").exists())
                 .andExpect(jsonPath("$.profileDetails.annualIncome").value(750000))
                 .andExpect(jsonPath("$.profileDetails.highSchool").doesNotExist())
+                .andExpect(jsonPath("$.profileDetails.siblingDetails").doesNotExist())
                 .andExpect(jsonPath("$.partnerPreferences").exists());
 
         verifyNoInteractions(users);
@@ -241,6 +249,61 @@ class ProfileControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.profileDetails.annualIncome").value(nullValue()))
                 .andExpect(jsonPath("$.profileDetails.annualIncomeRange").value("7-8 LPA"));
+    }
+
+    @Test
+    void bothProfileWriteRoutesAcceptParentAndSiblingDetails() throws Exception {
+        String payload = PROFILE_PAYLOAD.formatted("{}").replace("{\"currentCity\": \"Pune\"}", """
+                {"currentCity": "Pune", "fatherName": "Example Father", "motherName": "Example Mother",
+                 "siblingDetails": [{"relation": "Brother", "name": "Example Brother"},
+                                    {"relation": "SISTER", "name": "Example Sister", "occupation": "Teacher"}]}
+                """);
+        var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
+        when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
+        when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
+
+        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isCreated());
+        mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk());
+
+        var captured = ArgumentCaptor.forClass(OnboardingRequest.class);
+        verify(onboarding).finalizeSetup(eq(viewerId), captured.capture());
+        var request = captured.getValue();
+        verify(onboarding).updateExistingProfile(viewerId, request);
+        assertEquals("Example Father", request.locationAndFamily().fatherName());
+        assertEquals("Example Mother", request.locationAndFamily().motherName());
+        assertEquals(List.of(new SiblingDetail(SiblingDetail.Relation.BROTHER, "Example Brother", null),
+                new SiblingDetail(SiblingDetail.Relation.SISTER, "Example Sister", "Teacher")),
+                request.locationAndFamily().siblingDetails());
+    }
+
+    @Test
+    void siblingValidationRejectsMissingNameAndInvalidRelation() throws Exception {
+        for (String entries : List.of("[{\"relation\": \"BROTHER\"}]", "[{\"name\": \"Example\"}]",
+                "[{\"relation\": \"COUSIN\", \"name\": \"Example\"}]", "[null]")) {
+            String payload = PROFILE_PAYLOAD.formatted("{}").replace("{\"currentCity\": \"Pune\"}",
+                    "{\"currentCity\": \"Pune\", \"siblingDetails\": " + entries + "}");
+            mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(onboarding);
+    }
+
+    @Test
+    void myProfileReturnsParentAndSiblingDetails() throws Exception {
+        var profile = profiles.findById(viewerId).orElseThrow();
+        profile.setFatherName("Example Father");
+        profile.setMotherName("Example Mother");
+        profile.setSiblingDetails(List.of(new SiblingDetail(SiblingDetail.Relation.SISTER, "Example Sister", null)));
+
+        mvc.perform(get("/v1/profiles/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileDetails.fatherName").value("Example Father"))
+                .andExpect(jsonPath("$.profileDetails.motherName").value("Example Mother"))
+                .andExpect(jsonPath("$.profileDetails.siblingDetails[0].relation").value("SISTER"))
+                .andExpect(jsonPath("$.profileDetails.siblingDetails[0].name").value("Example Sister"))
+                .andExpect(jsonPath("$.profileDetails.siblingDetails[0].occupation").doesNotExist());
     }
 
     @Test

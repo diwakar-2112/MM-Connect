@@ -112,13 +112,22 @@ public class ProfileWriter {
         profile.setPaternalGotra(request.background().paternalGotra());
         profile.setMaternalGotra(request.background().maternalGotra());
         profile.setSampradaya(request.background().sampradaya());
-        profile.setMotherOccupation(request.locationAndFamily().motherOccupation());
-        profile.setSiblings(request.locationAndFamily().siblings());
+        var family = request.locationAndFamily();
+        profile.setMotherOccupation(family.motherOccupation());
+        profile.setSiblings(family.siblings());
+        // Older clients omit these fields. An empty list explicitly selects zero siblings.
+        if (family.fatherName() != null) {
+            profile.setFatherName(family.fatherName().isBlank() ? null : family.fatherName().strip());
+        }
+        if (family.motherName() != null) {
+            profile.setMotherName(family.motherName().isBlank() ? null : family.motherName().strip());
+        }
+        if (family.siblingDetails() != null) profile.setSiblingDetails(family.siblingDetails());
         profile.setWeekendPreference(request.lifestyle().weekendPreference());
-        profile.setCurrentState(request.locationAndFamily().currentState());
-        profile.setNativeDistrict(request.locationAndFamily().nativeDistrict());
+        profile.setCurrentState(family.currentState());
+        profile.setNativeDistrict(family.nativeDistrict());
         profile.setWorkCity(request.educationAndCareer().workCity());
-        profile.setRelocationPreference(request.locationAndFamily().relocationPreference());
+        profile.setRelocationPreference(family.relocationPreference());
     }
 
     private void applyAdditionalPreferenceFields(

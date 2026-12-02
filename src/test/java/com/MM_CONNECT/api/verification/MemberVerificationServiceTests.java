@@ -10,6 +10,7 @@ import com.MM_CONNECT.api.profile.ProfileRepository;
 import com.MM_CONNECT.api.profile.ProfileWriter;
 import com.MM_CONNECT.api.profile.dto.EducationLevel;
 import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
+import com.MM_CONNECT.api.profile.dto.SiblingDetail;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -141,6 +142,40 @@ public class MemberVerificationServiceTests {
         assertEquals(education.seniorSecondary(), profile.getSeniorSecondary());
         assertEquals(education.graduation(), profile.getGraduation());
         verify(profiles, times(2)).save(profile);
+    }
+
+    @Test
+    void familyDetailsSurviveReviewAndSupportLegacySubmissionsAndExplicitClearing() {
+        var legacy = payload();
+        var family = new OnboardingRequest.LocationAndFamily("Pune", null, null, null, null, "1", null, null, null,
+                "Example Father", "Example Mother",
+                List.of(new SiblingDetail(SiblingDetail.Relation.BROTHER, "Example Brother", "Teacher")));
+        var submission = new OnboardingRequest(legacy.profileCreatedFor(), legacy.basicDetails(), legacy.background(),
+                legacy.educationAndCareer(), family, legacy.lifestyle(), legacy.partnerPreferences());
+        String reviewJson = codec.encode(submission);
+        var approved = codec.decode(reviewJson);
+        assertEquals(family, approved.locationAndFamily());
+
+        var profile = new Profile();
+        when(profiles.findById(userId)).thenReturn(Optional.of(profile));
+        var actualWriter = new ProfileWriter(profiles,
+                mock(PartnerPreferenceRepository.class), mock(MatchProfileRepository.class));
+        actualWriter.write(userId, approved, true);
+        assertEquals("1", profile.getSiblings());
+        actualWriter.write(userId, codec.decode(codec.encode(legacy)), true);
+        assertEquals(family.fatherName(), profile.getFatherName());
+        assertEquals(family.motherName(), profile.getMotherName());
+        assertEquals(family.siblingDetails(), profile.getSiblingDetails());
+
+        var emptyFamily = new OnboardingRequest.LocationAndFamily("Pune", null, null, null, null, "0", null, null, null,
+                "", null, List.of());
+        var clearedSubmission = new OnboardingRequest(legacy.profileCreatedFor(), legacy.basicDetails(), legacy.background(),
+                legacy.educationAndCareer(), emptyFamily, legacy.lifestyle(), legacy.partnerPreferences());
+        actualWriter.write(userId, codec.decode(codec.encode(clearedSubmission)), true);
+        assertEquals("0", profile.getSiblings());
+        assertEquals(List.of(), profile.getSiblingDetails());
+        assertNull(profile.getFatherName());
+        assertEquals(family.motherName(), profile.getMotherName());
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.MM_CONNECT.api.profile;
 
 import com.MM_CONNECT.api.profile.dto.EducationLevel;
+import com.MM_CONNECT.api.profile.dto.SiblingDetail;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -112,14 +113,24 @@ public class Profile {
     @Column(name = "family_type", length = 20)
     private String familyType;
 
+    @Column(name = "father_name", length = 100)
+    private String fatherName;
+
     @Column(name = "father_occupation", length = 100)
     private String fatherOccupation;
+
+    @Column(name = "mother_name", length = 100)
+    private String motherName;
 
     @Column(name = "mother_occupation", length = 100)
     private String motherOccupation;
 
     @Column(name = "siblings", length = 30)
     private String siblings;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "sibling_details", columnDefinition = "jsonb")
+    private List<SiblingDetail> siblingDetails;
 
     @Column(name = "weekend_preference", length = 100)
     private String weekendPreference;
@@ -246,14 +257,26 @@ public class Profile {
     public String getFamilyType() { return familyType; }
     public void setFamilyType(String familyType) { this.familyType = familyType; }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getFatherName() { return fatherName; }
+    public void setFatherName(String fatherName) { this.fatherName = fatherName; }
+
     public String getFatherOccupation() { return fatherOccupation; }
     public void setFatherOccupation(String fatherOccupation) { this.fatherOccupation = fatherOccupation; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getMotherName() { return motherName; }
+    public void setMotherName(String motherName) { this.motherName = motherName; }
 
     public String getMotherOccupation() { return motherOccupation; }
     public void setMotherOccupation(String motherOccupation) { this.motherOccupation = motherOccupation; }
 
     public String getSiblings() { return siblings; }
     public void setSiblings(String siblings) { this.siblings = siblings; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public List<SiblingDetail> getSiblingDetails() { return siblingDetails; }
+    public void setSiblingDetails(List<SiblingDetail> siblingDetails) { this.siblingDetails = siblingDetails; }
 
     public String getWeekendPreference() { return weekendPreference; }
     public void setWeekendPreference(String weekendPreference) { this.weekendPreference = weekendPreference; }

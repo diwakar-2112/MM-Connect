@@ -110,8 +110,18 @@ public record OnboardingRequest(
             @Size(max = 30) String siblings,
             @Size(max = 100) String currentState,
             @Size(max = 100) String nativeDistrict,
-            @Size(max = 30) String relocationPreference
-    ) {}
+            @Size(max = 30) String relocationPreference,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Size(max = 100) String fatherName,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Size(max = 100) String motherName,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<@NotNull @Valid SiblingDetail> siblingDetails
+    ) {
+        public LocationAndFamily(String currentCity, String nativePlace, String familyType, String fatherOccupation,
+                                 String motherOccupation, String siblings, String currentState, String nativeDistrict,
+                                 String relocationPreference) {
+            this(currentCity, nativePlace, familyType, fatherOccupation, motherOccupation, siblings, currentState,
+                    nativeDistrict, relocationPreference, null, null, null);
+        }
+    }
 
     public record Lifestyle(
             String foodPreference,
