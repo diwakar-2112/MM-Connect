@@ -2,6 +2,7 @@ package com.MM_CONNECT.api.profile;
 
 import com.MM_CONNECT.api.matching.MatchProfile;
 import com.MM_CONNECT.api.matching.MatchProfileRepository;
+import com.MM_CONNECT.api.profile.dto.EducationLevel;
 import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -43,17 +44,7 @@ public class ProfileWriter {
         profile.setCommunity(request.background().community());
         profile.setShowCommunity(request.background().showCommunityOnProfile());
 
-        var education = request.educationAndCareer();
-        profile.setHighestQualification(education.highestQualification());
-        profile.setFieldOfStudy(education.fieldOfStudy());
-        // Older clients and review payloads omit these levels.
-        if (education.highSchool() != null) profile.setHighSchool(education.highSchool());
-        if (education.seniorSecondary() != null) profile.setSeniorSecondary(education.seniorSecondary());
-        if (education.graduation() != null) profile.setGraduation(education.graduation());
-        profile.setProfessionDomain(education.professionDomain());
-        profile.setEmploymentType(education.employmentType());
-        profile.setAnnualIncome(education.annualIncomeInr());
-        profile.setAnnualIncomeRange(education.annualIncomeRange());
+        writeEducationAndCareer(profile, request.educationAndCareer());
 
         profile.setCurrentCity(request.locationAndFamily().currentCity());
         profile.setNativePlace(request.locationAndFamily().nativePlace());
@@ -106,6 +97,48 @@ public class ProfileWriter {
 
     }
 
+    private void writeEducationAndCareer(Profile profile, OnboardingRequest.EducationAndCareer education) {
+        profile.setHighestQualification(education.highestQualification());
+        profile.setFieldOfStudy(education.fieldOfStudy());
+        profile.setHighSchool(mergeSchool(profile.getHighSchool(), education.highSchool()));
+        profile.setSeniorSecondary(mergeSchool(profile.getSeniorSecondary(), education.seniorSecondary()));
+        if (education.graduation() != null) profile.setGraduation(education.graduation());
+        if (education.qualifications() != null) profile.setQualifications(education.qualifications());
+
+        boolean activitySupplied = education.currentActivity() != null;
+        if (activitySupplied) profile.setCurrentActivity(education.currentActivity());
+        if (activitySupplied || education.currentCourse() != null) profile.setCurrentCourse(education.currentCourse());
+        if (activitySupplied || education.preparingFor() != null) profile.setPreparingFor(education.preparingFor());
+        profile.setProfessionDomain(education.professionDomain());
+        profile.setProfessionOther(customSelection(education.professionDomain(), education.professionOther(),
+                profile.getProfessionOther(), activitySupplied));
+        profile.setEmploymentType(education.employmentType());
+        profile.setWorkTypeOther(customSelection(education.employmentType(), education.workTypeOther(),
+                profile.getWorkTypeOther(), activitySupplied));
+        profile.setAnnualIncome(education.annualIncomeInr());
+        profile.setAnnualIncomeRange(education.annualIncomeRange());
+        profile.setWorkCity(education.workCity());
+    }
+
+    private EducationLevel mergeSchool(EducationLevel saved, EducationLevel submitted) {
+        if (submitted == null) return saved;
+        if (saved == null) return submitted;
+
+        // Update a supplied score as a pair to avoid combining a new type with an old value.
+        boolean scoreSupplied = submitted.scoreType() != null || submitted.scoreValue() != null;
+        return new EducationLevel(
+                submitted.institutionName() == null ? saved.institutionName() : submitted.institutionName(),
+                scoreSupplied ? submitted.scoreType() : saved.scoreType(),
+                scoreSupplied ? submitted.scoreValue() : saved.scoreValue(),
+                submitted.board() == null ? saved.board() : submitted.board(),
+                submitted.stream() == null ? saved.stream() : submitted.stream());
+    }
+
+    private String customSelection(String selection, String submitted, String saved, boolean activitySupplied) {
+        if (!"OTHER".equalsIgnoreCase(selection)) return null;
+        return activitySupplied || submitted != null ? submitted : saved;
+    }
+
     private void applyAdditionalProfileFields(Profile profile, OnboardingRequest request) {
         profile.setMotherTongue(request.basicDetails().motherTongue());
         profile.setSubCommunity(request.background().subCommunity());
@@ -123,10 +156,10 @@ public class ProfileWriter {
             profile.setMotherName(family.motherName().isBlank() ? null : family.motherName().strip());
         }
         if (family.siblingDetails() != null) profile.setSiblingDetails(family.siblingDetails());
+        if (family.familyMemberCountValue() != null) profile.setFamilyMemberCount(family.familyMemberCountValue());
         profile.setWeekendPreference(request.lifestyle().weekendPreference());
         profile.setCurrentState(family.currentState());
         profile.setNativeDistrict(family.nativeDistrict());
-        profile.setWorkCity(request.educationAndCareer().workCity());
         profile.setRelocationPreference(family.relocationPreference());
     }
 

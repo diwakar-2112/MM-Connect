@@ -1,6 +1,7 @@
 package com.MM_CONNECT.api.profile;
 
 import com.MM_CONNECT.api.profile.dto.EducationLevel;
+import com.MM_CONNECT.api.profile.dto.Qualification;
 import com.MM_CONNECT.api.profile.dto.SiblingDetail;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.*;
@@ -80,11 +81,30 @@ public class Profile {
     @Column(name = "graduation", columnDefinition = "jsonb")
     private EducationLevel graduation;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "qualifications", columnDefinition = "jsonb")
+    private List<Qualification> qualifications;
+
+    @Column(name = "current_activity", length = 50)
+    private String currentActivity;
+
+    @Column(name = "current_course", length = 200)
+    private String currentCourse;
+
+    @Column(name = "preparing_for", length = 200)
+    private String preparingFor;
+
     @Column(name = "profession_domain", length = 100)
     private String professionDomain;
 
+    @Column(name = "profession_other", length = 100)
+    private String professionOther;
+
     @Column(name = "employment_type", length = 50)
     private String employmentType;
+
+    @Column(name = "work_type_other", length = 100)
+    private String workTypeOther;
 
     @Column(name = "annual_income")
     private Long annualIncome;
@@ -112,6 +132,9 @@ public class Profile {
 
     @Column(name = "family_type", length = 20)
     private String familyType;
+
+    @Column(name = "family_member_count")
+    private Integer familyMemberCount;
 
     @Column(name = "father_name", length = 100)
     private String fatherName;
@@ -223,11 +246,35 @@ public class Profile {
     public EducationLevel getGraduation() { return graduation; }
     public void setGraduation(EducationLevel graduation) { this.graduation = graduation; }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public List<Qualification> getQualifications() { return qualifications; }
+    public void setQualifications(List<Qualification> qualifications) { this.qualifications = qualifications; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getCurrentActivity() { return currentActivity; }
+    public void setCurrentActivity(String currentActivity) { this.currentActivity = currentActivity; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getCurrentCourse() { return currentCourse; }
+    public void setCurrentCourse(String currentCourse) { this.currentCourse = currentCourse; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getPreparingFor() { return preparingFor; }
+    public void setPreparingFor(String preparingFor) { this.preparingFor = preparingFor; }
+
     public String getProfessionDomain() { return professionDomain; }
     public void setProfessionDomain(String professionDomain) { this.professionDomain = professionDomain; }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getProfessionOther() { return professionOther; }
+    public void setProfessionOther(String professionOther) { this.professionOther = professionOther; }
+
     public String getEmploymentType() { return employmentType; }
     public void setEmploymentType(String employmentType) { this.employmentType = employmentType; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getWorkTypeOther() { return workTypeOther; }
+    public void setWorkTypeOther(String workTypeOther) { this.workTypeOther = workTypeOther; }
 
     public Long getAnnualIncome() { return annualIncome; }
     public void setAnnualIncome(Long annualIncome) { this.annualIncome = annualIncome; }
@@ -256,6 +303,10 @@ public class Profile {
 
     public String getFamilyType() { return familyType; }
     public void setFamilyType(String familyType) { this.familyType = familyType; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public Integer getFamilyMemberCount() { return familyMemberCount; }
+    public void setFamilyMemberCount(Integer familyMemberCount) { this.familyMemberCount = familyMemberCount; }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public String getFatherName() { return fatherName; }

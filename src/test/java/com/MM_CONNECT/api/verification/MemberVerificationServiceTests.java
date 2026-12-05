@@ -179,6 +179,69 @@ public class MemberVerificationServiceTests {
     }
 
     @Test
+    void expandedBiodataSurvivesReviewAndWritesWithoutLosingDataFromOlderPayloads() {
+        String legacy = codec.encode(payload());
+        String expanded = legacy.replace("\"employmentType\":\"EMPLOYED\"", """
+                "employmentType":"Other", "professionOther":"Example profession", "workTypeOther":"Example work type",
+                "highSchool":{"board":"CBSE"}, "seniorSecondary":{"board":"CBSE","stream":"SCIENCE_PCM"},
+                "qualifications":[{"level":"MASTERS","degree":"MBA"},{"level":"BACHELORS","degree":"B.Tech"}],
+                "currentActivity":"PREPARING", "preparingFor":"Civil Services"
+                """).replace("\"professionDomain\":\"SOFTWARE\"", "\"professionDomain\":\"OTHER\"")
+                .replace("\"familyType\":\"NUCLEAR\"", """
+                        "familyType":"NUCLEAR", "familyMemberCount":5,
+                        "siblingDetails":[{"relation":"SISTER","currentActivity":"STUDYING",
+                          "education":{"level":"BACHELORS","degree":"B.Tech","specialization":"Electronics","status":"PURSUING"}}]
+                        """);
+        var submitted = codec.decode(expanded);
+        var approved = codec.decode(codec.encode(submitted));
+        assertEquals(submitted, approved);
+
+        var profile = new Profile();
+        profile.setHighSchool(new EducationLevel("Example school", EducationLevel.ScoreType.PERCENTAGE, "85"));
+        when(profiles.findById(userId)).thenReturn(Optional.of(profile));
+        var actualWriter = new ProfileWriter(profiles,
+                mock(PartnerPreferenceRepository.class), mock(MatchProfileRepository.class));
+        actualWriter.write(userId, approved, true);
+        assertEquals(new EducationLevel("Example school", EducationLevel.ScoreType.PERCENTAGE, "85", "CBSE", null),
+                profile.getHighSchool());
+        assertEquals("SCIENCE_PCM", profile.getSeniorSecondary().stream());
+        assertEquals(approved.educationAndCareer().qualifications(), profile.getQualifications());
+        assertEquals("PREPARING", profile.getCurrentActivity());
+        assertEquals("Civil Services", profile.getPreparingFor());
+        assertEquals("Example profession", profile.getProfessionOther());
+        assertEquals("Example work type", profile.getWorkTypeOther());
+        assertEquals(5, profile.getFamilyMemberCount());
+        assertEquals(approved.locationAndFamily().siblingDetails(), profile.getSiblingDetails());
+
+        String olderEdit = legacy.replace("\"employmentType\":\"EMPLOYED\"", """
+                "employmentType":"EMPLOYED", "highSchool":{"institutionName":"Updated school","scoreType":"GRADE","scoreValue":"A"}
+                """);
+        actualWriter.write(userId, codec.decode(olderEdit), true);
+        assertEquals(new EducationLevel("Updated school", EducationLevel.ScoreType.GRADE, "A", "CBSE", null),
+                profile.getHighSchool());
+        assertEquals(5, profile.getFamilyMemberCount());
+        assertEquals("PREPARING", profile.getCurrentActivity());
+        assertEquals(approved.educationAndCareer().qualifications(), profile.getQualifications());
+        assertEquals(approved.locationAndFamily().siblingDetails(), profile.getSiblingDetails());
+        assertNull(profile.getProfessionOther());
+        assertNull(profile.getWorkTypeOther());
+
+        String activityEdit = legacy.replace("\"employmentType\":\"EMPLOYED\"", """
+                "employmentType":"EMPLOYED", "currentActivity":"STUDYING", "currentCourse":"Ph.D.", "qualifications":[]
+                """);
+        actualWriter.write(userId, codec.decode(activityEdit), true);
+        assertEquals("STUDYING", profile.getCurrentActivity());
+        assertEquals("Ph.D.", profile.getCurrentCourse());
+        assertNull(profile.getPreparingFor());
+        assertEquals(List.of(), profile.getQualifications());
+
+        var notWorking = codec.decode(activityEdit.replace("\"STUDYING\", \"currentCourse\":\"Ph.D.\"", "\"NOT_WORKING\""));
+        actualWriter.write(userId, notWorking, true);
+        assertEquals("NOT_WORKING", profile.getCurrentActivity());
+        assertNull(profile.getCurrentCourse());
+    }
+
+    @Test
     void duplicateOnboardingAndEditingMissingProfileDoNotSave() {
         when(profiles.existsById(userId)).thenReturn(true);
         assertThrows(ResponseStatusException.class, () -> service.submit(userId, payload(), true));

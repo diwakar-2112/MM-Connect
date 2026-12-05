@@ -10,6 +10,7 @@ import com.MM_CONNECT.api.media.ProfilePhotoRepository;
 import com.MM_CONNECT.api.profile.dto.EducationLevel;
 import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
 import com.MM_CONNECT.api.profile.dto.OnboardingResponse;
+import com.MM_CONNECT.api.profile.dto.Qualification;
 import com.MM_CONNECT.api.profile.dto.SiblingDetail;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -214,10 +215,13 @@ class ProfileControllerTests {
     }
 
     @Test
-    void educationValidationRejectsIncompleteLevelsAndInvalidScores() throws Exception {
+    void educationValidationRejectsIncompleteGraduationAndInvalidScores() throws Exception {
         for (String education : List.of(
-                "{\"highSchool\": {\"scoreType\": \"GRADE\", \"scoreValue\": \"A\"}}",
+                "{\"graduation\": {\"scoreType\": \"GRADE\", \"scoreValue\": \"A\"}}",
+                "{\"highSchool\": {\"scoreType\": \"PERCENTAGE\", \"scoreValue\": \"\"}}",
+                "{\"highSchool\": {\"scoreType\": \"PERCENTAGE\", \"scoreValue\": \"-1\"}}",
                 "{\"seniorSecondary\": {\"institutionName\": \"Example\", \"scoreType\": \"PERCENTAGE\", \"scoreValue\": \"101\"}}",
+                "{\"qualifications\": [{\"level\": \"MASTERS\"}]}",
                 "{\"graduation\": {\"institutionName\": \"Example\", \"scoreType\": \"MARKS\", \"scoreValue\": \"45\"}}")) {
             mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON)
                             .content(PROFILE_PAYLOAD.formatted(education)))
@@ -227,15 +231,89 @@ class ProfileControllerTests {
     }
 
     @Test
+    void bothWritesAcceptBoardOnlySchoolsMultipleQualificationsAndExpandedFamilyDetails() throws Exception {
+        String payload = PROFILE_PAYLOAD.formatted("""
+                {"highSchool": {"board": "CBSE"}, "seniorSecondary": {"board": "CBSE", "stream": "SCIENCE_PCM"},
+                 "qualifications": [{"level": "MASTERS", "degree": "MBA", "specialization": "Finance"},
+                                    {"level": "BACHELORS", "degree": "B.Tech", "institutionName": null}],
+                 "currentActivity": "WORKING_AND_STUDYING", "currentCourse": "Ph.D.", "preparingFor": null}
+                """).replace("{\"currentCity\": \"Pune\"}", """
+                {"currentCity": "Pune", "familyMemberCount": 5,
+                 "siblingDetails": [
+                   {"relation": "BROTHER", "education": {"level": "CLASS_10"}},
+                   {"relation": "SISTER", "education": {"level": "CLASS_12", "stream": "SCIENCE_PCM", "status": "PURSUING"}},
+                   {"relation": "BROTHER", "maritalStatus": "NEVER_MARRIED", "currentActivity": "STUDYING",
+                    "education": {"level": "BACHELORS", "courseCategory": "Engineering", "degree": "B.Tech",
+                                  "specialization": "Electronics", "status": "PURSUING"}}]}
+                """);
+        var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
+        when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
+        when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
+
+        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isCreated());
+        mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk());
+
+        var submitted = ArgumentCaptor.forClass(OnboardingRequest.class);
+        verify(onboarding).finalizeSetup(eq(viewerId), submitted.capture());
+        var request = submitted.getValue();
+        verify(onboarding).updateExistingProfile(viewerId, request);
+        var education = request.educationAndCareer();
+        assertEquals(new EducationLevel(null, null, null, "CBSE", null), education.highSchool());
+        assertEquals("SCIENCE_PCM", education.seniorSecondary().stream());
+        assertEquals(List.of(new Qualification("MASTERS", "MBA", "Finance", null),
+                new Qualification("BACHELORS", "B.Tech", null, null)), education.qualifications());
+        assertEquals("WORKING_AND_STUDYING", education.currentActivity());
+        assertEquals("Ph.D.", education.currentCourse());
+        assertEquals(5, request.locationAndFamily().familyMemberCountValue());
+        assertEquals("CLASS_10", request.locationAndFamily().siblingDetails().get(0).education().level());
+        assertEquals("SCIENCE_PCM", request.locationAndFamily().siblingDetails().get(1).education().stream());
+        assertEquals("Electronics", request.locationAndFamily().siblingDetails().get(2).education().specialization());
+    }
+
+    @Test
+    void familyMemberCountRequiresAPositiveJsonIntegerWhenProvided() throws Exception {
+        var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
+        when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
+        String template = PROFILE_PAYLOAD.formatted("{}").replace("{\"currentCity\": \"Pune\"}",
+                "{\"currentCity\": \"Pune\", \"familyMemberCount\": COUNT}");
+
+        for (String invalid : List.of("0", "-2", "2.5", "5.0", "\"5\"", "true", "2147483648")) {
+            mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON)
+                            .content(template.replace("COUNT", invalid)))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON)
+                        .content(template.replace("COUNT", "null")))
+                .andExpect(status().isOk());
+        verify(onboarding).updateExistingProfile(eq(viewerId),
+                argThat(request -> request.locationAndFamily().familyMemberCountValue() == null));
+    }
+
+    @Test
     void meRouteReturnsSavedEducationDetails() throws Exception {
         var profile = profiles.findById(viewerId).orElseThrow();
-        profile.setHighSchool(new EducationLevel("Example School", EducationLevel.ScoreType.PERCENTAGE, "85.5"));
+        profile.setHighSchool(new EducationLevel("Example School", EducationLevel.ScoreType.PERCENTAGE, "85.5", "CBSE", null));
+        profile.setSeniorSecondary(new EducationLevel(null, null, null, "CBSE", "SCIENCE_PCM"));
+        profile.setQualifications(List.of(new Qualification("MASTERS", "MBA", "Finance", null)));
+        profile.setCurrentActivity("PREPARING");
+        profile.setPreparingFor("Civil Services");
+        profile.setProfessionOther("Example profession");
+        profile.setWorkTypeOther("Example work type");
 
         mvc.perform(get("/v1/profiles/me"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.profileDetails.highSchool.institutionName").value("Example School"))
                 .andExpect(jsonPath("$.profileDetails.highSchool.scoreType").value("PERCENTAGE"))
                 .andExpect(jsonPath("$.profileDetails.highSchool.scoreValue").value("85.5"))
+                .andExpect(jsonPath("$.profileDetails.highSchool.board").value("CBSE"))
+                .andExpect(jsonPath("$.profileDetails.seniorSecondary.stream").value("SCIENCE_PCM"))
+                .andExpect(jsonPath("$.profileDetails.qualifications[0].degree").value("MBA"))
+                .andExpect(jsonPath("$.profileDetails.currentActivity").value("PREPARING"))
+                .andExpect(jsonPath("$.profileDetails.preparingFor").value("Civil Services"))
+                .andExpect(jsonPath("$.profileDetails.professionOther").value("Example profession"))
+                .andExpect(jsonPath("$.profileDetails.workTypeOther").value("Example work type"))
                 .andExpect(jsonPath("$.profileDetails.highSchool.percentageScoreValid").doesNotExist());
     }
 
@@ -279,8 +357,8 @@ class ProfileControllerTests {
     }
 
     @Test
-    void siblingValidationRejectsMissingNameAndInvalidRelation() throws Exception {
-        for (String entries : List.of("[{\"relation\": \"BROTHER\"}]", "[{\"name\": \"Example\"}]",
+    void siblingValidationRequiresRelationAndALevelForSuppliedEducation() throws Exception {
+        for (String entries : List.of("[{\"relation\": \"BROTHER\", \"education\": {}}]", "[{\"name\": \"Example\"}]",
                 "[{\"relation\": \"COUSIN\", \"name\": \"Example\"}]", "[null]")) {
             String payload = PROFILE_PAYLOAD.formatted("{}").replace("{\"currentCity\": \"Pune\"}",
                     "{\"currentCity\": \"Pune\", \"siblingDetails\": " + entries + "}");
@@ -295,14 +373,21 @@ class ProfileControllerTests {
         var profile = profiles.findById(viewerId).orElseThrow();
         profile.setFatherName("Example Father");
         profile.setMotherName("Example Mother");
-        profile.setSiblingDetails(List.of(new SiblingDetail(SiblingDetail.Relation.SISTER, "Example Sister", null)));
+        profile.setFamilyMemberCount(5);
+        profile.setSiblingDetails(List.of(new SiblingDetail(SiblingDetail.Relation.SISTER, "Example Sister", null,
+                "NEVER_MARRIED", new SiblingDetail.Education("BACHELORS", null, "Engineering", "B.Tech", "Electronics", "PURSUING"),
+                "STUDYING", null)));
 
         mvc.perform(get("/v1/profiles/me"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.profileDetails.fatherName").value("Example Father"))
                 .andExpect(jsonPath("$.profileDetails.motherName").value("Example Mother"))
+                .andExpect(jsonPath("$.profileDetails.familyMemberCount").value(5))
                 .andExpect(jsonPath("$.profileDetails.siblingDetails[0].relation").value("SISTER"))
                 .andExpect(jsonPath("$.profileDetails.siblingDetails[0].name").value("Example Sister"))
+                .andExpect(jsonPath("$.profileDetails.siblingDetails[0].maritalStatus").value("NEVER_MARRIED"))
+                .andExpect(jsonPath("$.profileDetails.siblingDetails[0].education.degree").value("B.Tech"))
+                .andExpect(jsonPath("$.profileDetails.siblingDetails[0].currentActivity").value("STUDYING"))
                 .andExpect(jsonPath("$.profileDetails.siblingDetails[0].occupation").doesNotExist());
     }
 
