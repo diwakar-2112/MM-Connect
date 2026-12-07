@@ -120,6 +120,7 @@ public class SecurityRuleConfig {
                         // Allow these endpoints without authentication
                         .requestMatchers("/v1/auth/**").permitAll()
                         .requestMatchers("/v1/config").permitAll() // Mobile app needs this on launch
+                        .requestMatchers(HttpMethod.GET, "/v1/app-version").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/").permitAll()

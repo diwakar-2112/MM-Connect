@@ -39,6 +39,7 @@ public class StaffSecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/v1/admin/auth/session").permitAll()
                         .requestMatchers("/v1/admin/staff", "/v1/admin/staff/**").hasRole("SUPERADMIN")
+                        .requestMatchers("/v1/admin/app-versions").hasRole("SUPERADMIN")
                         .anyRequest().hasAnyRole("ADMIN", "SUPERADMIN"))
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, failure) -> StaffAuthFilter.problem(response,

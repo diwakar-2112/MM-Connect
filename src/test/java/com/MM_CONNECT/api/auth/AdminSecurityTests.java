@@ -7,12 +7,18 @@ import com.MM_CONNECT.api.admin.auth.*;
 import com.MM_CONNECT.api.auth.dto.TokenResponse;
 import com.MM_CONNECT.api.common.GlobalExceptionHandler;
 import com.MM_CONNECT.api.config.SecurityRuleConfig;
+import com.MM_CONNECT.api.config.version.AppVersionController;
+import com.MM_CONNECT.api.config.version.AppVersionPolicy;
+import com.MM_CONNECT.api.config.version.AppVersionPolicy.Platform;
+import com.MM_CONNECT.api.config.version.AppVersionPolicyRepository;
+import com.MM_CONNECT.api.config.version.AppVersionService;
 import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
 import com.MM_CONNECT.api.verification.VerificationDtos.PhotoDecisionResult;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -34,6 +40,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 class AdminSecurityTests {
+    private static final String APP_VERSION_REQUEST = """
+            {"platform":"android","latestVersion":"1.4.0","latestBuild":42,"minimumSupportedBuild":39,
+             "storeUrl":"https://play.google.com/store/apps/details?id=com.example.mmconnect",
+             "updateMessage":"Update MM-CONNECT to get the latest fixes."}
+            """;
     private AnnotationConfigWebApplicationContext context;
     private User user;
     private JwtService jwt;
@@ -43,10 +54,12 @@ class AdminSecurityTests {
     @Configuration
     @EnableWebSecurity
     @EnableWebMvc
-    @Import({SecurityRuleConfig.class, StaffSecurityConfig.class, GlobalExceptionHandler.class, StaffBootstrapRunner.class})
+    @Import({SecurityRuleConfig.class, StaffSecurityConfig.class, GlobalExceptionHandler.class,
+            StaffBootstrapRunner.class, AppVersionController.class, AppVersionService.class})
     static class TestConfig {
         @Bean UserRepository users() { return mock(UserRepository.class); }
         @Bean StaffAccountRepository staffAccounts() { return mock(StaffAccountRepository.class); }
+        @Bean AppVersionPolicyRepository appVersionPolicies() { return mock(AppVersionPolicyRepository.class); }
         @Bean StaffAuthService staffAuth() { return mock(StaffAuthService.class); }
         @Bean StaffAuthController staffController(StaffAuthService auth) { return new StaffAuthController(auth); }
         @Bean AppAuthService appAuth() { return mock(AppAuthService.class); }
@@ -256,6 +269,98 @@ class AdminSecurityTests {
                         .content("{\"temporaryPassword\":\"TEST_ONLY_temporary\"}"))
                 .andExpect(status().isForbidden());
         verify(context.getBean(StaffAuthService.class), never()).createAdmin(any(), any());
+    }
+
+    @Test
+    void appVersionPolicyIsPublicButManagementRequiresAnUnrestrictedSuperadminSession() throws Exception {
+        mvc.perform(get("/v1/app-version").param("platform", "android"))
+                .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/v1/admin/app-versions").param("platform", "android"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/v1/admin/app-versions").header("Authorization", "Bearer " + jwt.generateAccessToken(user))
+                        .contentType("application/json").content(APP_VERSION_REQUEST))
+                .andExpect(status().isUnauthorized());
+
+        user.setRole("ROLE_ADMIN");
+        mvc.perform(get("/v1/admin/app-versions").param("platform", "android").header("Authorization", staffAuthorization()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/v1/admin/app-versions").header("Authorization", staffAuthorization())
+                        .contentType("application/json").content(APP_VERSION_REQUEST))
+                .andExpect(status().isForbidden());
+
+        user.setRole("ROLE_SUPERADMIN");
+        staff.setPasswordChangeRequired(true);
+        mvc.perform(post("/v1/admin/app-versions").header("Authorization", staffAuthorization())
+                        .contentType("application/json").content(APP_VERSION_REQUEST))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        verify(context.getBean(AppVersionPolicyRepository.class), never()).save(any());
+    }
+
+    @Test
+    void superadminPublishesVersionPolicyAndPublicResponseOmitsStaffMetadata() throws Exception {
+        user.setRole("ROLE_SUPERADMIN");
+        String auth = staffAuthorization();
+        var policies = context.getBean(AppVersionPolicyRepository.class);
+        when(policies.save(any(AppVersionPolicy.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        mvc.perform(get("/v1/admin/app-versions").param("platform", "android").header("Authorization", auth))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/v1/admin/app-versions").header("Authorization", auth)
+                        .contentType("application/json").content(APP_VERSION_REQUEST))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.platform").value("android"))
+                .andExpect(jsonPath("$.latestVersion").value("1.4.0"))
+                .andExpect(jsonPath("$.latestBuild").value(42))
+                .andExpect(jsonPath("$.minimumSupportedBuild").value(39))
+                .andExpect(jsonPath("$.updatedAt").isString())
+                .andExpect(jsonPath("$.updatedBy").value("test.admin"));
+
+        var revisions = ArgumentCaptor.forClass(AppVersionPolicy.class);
+        verify(policies).save(revisions.capture());
+        when(policies.findFirstByPlatformOrderByIdDesc(Platform.ANDROID)).thenReturn(Optional.of(revisions.getValue()));
+        mvc.perform(get("/v1/admin/app-versions").param("platform", "android").header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.minimumSupportedBuild").value(39))
+                .andExpect(jsonPath("$.updatedBy").value("test.admin"));
+        mvc.perform(get("/v1/app-version").param("platform", "android"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.storeUrl").value("https://play.google.com/store/apps/details?id=com.example.mmconnect"))
+                .andExpect(jsonPath("$.updateMessage").value("Update MM-CONNECT to get the latest fixes."))
+                .andExpect(jsonPath("$.updatedAt").doesNotExist()).andExpect(jsonPath("$.updatedBy").doesNotExist());
+        mvc.perform(get("/v1/app-version").param("platform", "ios")).andExpect(status().isNoContent());
+
+        String ios = APP_VERSION_REQUEST.replace("\"android\"", "\"ios\"")
+                .replace("https://play.google.com/store/apps/details?id=com.example.mmconnect",
+                        "https://apps.apple.com/in/app/example/id123456789");
+        mvc.perform(post("/v1/admin/app-versions").header("Authorization", auth)
+                        .contentType("application/json").content(ios))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.platform").value("ios"));
+        mvc.perform(post("/v1/admin/app-versions").header("Authorization", auth).contentType("application/json")
+                        .content(APP_VERSION_REQUEST.replace("\"minimumSupportedBuild\":39", "\"minimumSupportedBuild\":37")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.minimumSupportedBuild").value(37));
+        verify(policies, times(3)).save(any(AppVersionPolicy.class));
+    }
+
+    @Test
+    void invalidVersionPoliciesAreRejectedBeforeSaving() throws Exception {
+        user.setRole("ROLE_SUPERADMIN");
+        String auth = staffAuthorization();
+        for (String request : List.of(
+                APP_VERSION_REQUEST.replace("\"android\"", "\"web\""),
+                APP_VERSION_REQUEST.replace("1.4.0", "1.4"),
+                APP_VERSION_REQUEST.replace("\"latestBuild\":42", "\"latestBuild\":42.9"),
+                APP_VERSION_REQUEST.replace("\"latestBuild\":42", "\"latestBuild\":\"42\""),
+                APP_VERSION_REQUEST.replace("\"minimumSupportedBuild\":39", "\"minimumSupportedBuild\":0"),
+                APP_VERSION_REQUEST.replace("\"minimumSupportedBuild\":39", "\"minimumSupportedBuild\":43"),
+                APP_VERSION_REQUEST.replace("play.google.com", "play.google.com.example"),
+                APP_VERSION_REQUEST.replace("https://", "http://"),
+                APP_VERSION_REQUEST.replace("\"android\"", "\"ios\""))) {
+            mvc.perform(post("/v1/admin/app-versions").header("Authorization", auth)
+                            .contentType("application/json").content(request))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/v1/app-version").param("platform", "web")).andExpect(status().isBadRequest());
+        mvc.perform(get("/v1/app-version")).andExpect(status().isBadRequest());
+        verifyNoInteractions(context.getBean(AppVersionPolicyRepository.class));
     }
 
     @Test
