@@ -5,6 +5,8 @@ import com.MM_CONNECT.api.admin.AdminVerificationService;
 import com.MM_CONNECT.api.admin.StaffAccessService;
 import com.MM_CONNECT.api.admin.auth.*;
 import com.MM_CONNECT.api.auth.dto.TokenResponse;
+import com.MM_CONNECT.api.auth.otp.EmailOtpController;
+import com.MM_CONNECT.api.auth.otp.EmailOtpService;
 import com.MM_CONNECT.api.common.GlobalExceptionHandler;
 import com.MM_CONNECT.api.config.SecurityRuleConfig;
 import com.MM_CONNECT.api.config.version.AppVersionController;
@@ -56,7 +58,7 @@ class AdminSecurityTests {
     @EnableWebMvc
     @Import({SecurityRuleConfig.class, StaffSecurityConfig.class, GlobalExceptionHandler.class,
             StaffBootstrapRunner.class, AppVersionController.class, AppVersionService.class,
-            AccountDeletionController.class})
+            AccountDeletionController.class, EmailOtpController.class})
     static class TestConfig {
         @Bean UserRepository users() { return mock(UserRepository.class); }
         @Bean StaffAccountRepository staffAccounts() { return mock(StaffAccountRepository.class); }
@@ -64,6 +66,7 @@ class AdminSecurityTests {
         @Bean StaffAuthService staffAuth() { return mock(StaffAuthService.class); }
         @Bean StaffAuthController staffController(StaffAuthService auth) { return new StaffAuthController(auth); }
         @Bean AppAuthService appAuth() { return mock(AppAuthService.class); }
+        @Bean EmailOtpService emailOtp() { return mock(EmailOtpService.class); }
         @Bean AccountDeletionService accountDeletion() { return mock(AccountDeletionService.class); }
         @Bean AuthController authController(AppAuthService auth) { return new AuthController(auth); }
         @Bean MemberProbe probe() { return new MemberProbe(); }
@@ -95,7 +98,8 @@ class AdminSecurityTests {
         TestPropertySourceUtils.addInlinedPropertiesToEnvironment(context,
                 "security.jwt.secret-key=TEST_ONLY_signing_key_for_isolated_security_tests",
                 "security.jwt.access-token-expiration-minutes=15",
-                "security.jwt.refresh-token-expiration-days=30");
+                "security.jwt.refresh-token-expiration-days=30",
+                "auth.email-otp.enabled=true");
         context.register(TestConfig.class);
         context.refresh();
         jwt = context.getBean(JwtService.class);
@@ -114,6 +118,69 @@ class AdminSecurityTests {
 
     @AfterEach
     void close() { if (context != null) context.close(); }
+
+    @Test
+    void emailOtpEndpointsArePublicAndRequireValidInput() throws Exception {
+        var service = context.getBean(EmailOtpService.class);
+        String address = "member@example.test";
+        UUID id = UUID.randomUUID();
+        when(service.start(address, "198.51.100.12")).thenReturn(new EmailOtpService.Challenge(id, 300, 60));
+        when(service.verify(address, id, "012345")).thenReturn("test-custom-token");
+
+        mvc.perform(post("/v1/auth/email-otp/start").contentType("application/json")
+                        .content("{\"email\":\"invalid-email\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/v1/auth/email-otp/verify").contentType("application/json")
+                        .content("{\"email\":\"member@example.test\",\"challengeId\":\"" + id + "\",\"code\":\"12345\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+
+        mvc.perform(post("/v1/auth/email-otp/start").contentType("application/json")
+                        .content("{\"email\":\"member@example.test\"}").with(request -> {
+                            request.setRemoteAddr("198.51.100.12");
+                            return request;
+                        }))
+                .andExpect(status().isAccepted())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.challengeId").value(id.toString()))
+                .andExpect(jsonPath("$.expiresInSeconds").value(300))
+                .andExpect(jsonPath("$.code").doesNotExist());
+        mvc.perform(post("/v1/auth/email-otp/verify").contentType("application/json")
+                        .content("{\"email\":\"member@example.test\",\"challengeId\":\"" + id + "\",\"code\":\"012345\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.firebaseCustomToken").value("test-custom-token"));
+    }
+
+    @Test
+    void deletionOtpRoutesRequireAValidMemberAndDoNotNeedARecipientAddress() throws Exception {
+        var deletion = context.getBean(AccountDeletionService.class);
+        String start = "/v1/account/deletion/otp/start";
+        String verify = "/v1/account/deletion/otp/verify";
+        UUID id = UUID.randomUUID();
+        String code = "{\"challengeId\":\"" + id + "\",\"code\":\"012345\"}";
+        mvc.perform(post(start)).andExpect(status().isUnauthorized());
+        mvc.perform(post(verify).contentType("application/json").content(code))
+                .andExpect(status().isUnauthorized());
+        user.setRole("ROLE_ADMIN");
+        String staff = "Bearer " + jwt.generateAccessToken(user);
+        mvc.perform(post(start).header("Authorization", staff)).andExpect(status().isForbidden());
+        mvc.perform(post(verify).header("Authorization", staff).contentType("application/json").content(code))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(deletion);
+
+        user.setRole("ROLE_USER");
+        String member = "Bearer " + jwt.generateAccessToken(user);
+        when(deletion.startEmailConfirmation(eq(user.getId()), anyString()))
+                .thenReturn(new EmailOtpService.Challenge(id, 300, 60));
+        mvc.perform(post(start).header("Authorization", member))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.challengeId").value(id.toString()));
+        mvc.perform(post(verify).header("Authorization", member).contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(verify).header("Authorization", member).contentType("application/json").content(code))
+                .andExpect(status().isAccepted());
+        verify(deletion).verifyEmailAndDelete(user.getId(), id, "012345");
+    }
 
     @Test
     void onlyTheAuthenticatedMemberCanRequestDeletionAndOldAccessStopsWorking() throws Exception {

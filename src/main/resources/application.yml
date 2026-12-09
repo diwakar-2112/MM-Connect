@@ -26,6 +26,14 @@ spring:
     enabled: true
     baseline-on-migrate: true
 
+auth:
+  email-otp:
+    enabled: ${EMAIL_OTP_ENABLED:false}
+    hmac-key: ${EMAIL_OTP_HMAC_KEY:}
+    sender: ${EMAIL_OTP_SENDER:}
+    smtp-password: ${EMAIL_OTP_SMTP_PASSWORD:}
+    daily-send-limit: ${EMAIL_OTP_DAILY_SEND_LIMIT:100}
+
 security:
   jwt:
     secret-key: "05e34a555529a4607b8ed8933caee77d463e93d32d579db5481f34c9908e0b31s"
