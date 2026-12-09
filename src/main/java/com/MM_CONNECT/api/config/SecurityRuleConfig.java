@@ -117,6 +117,8 @@ public class SecurityRuleConfig {
                         // CORS preflight requests must never require authentication
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
+                        .requestMatchers(HttpMethod.POST, "/v1/account/deletion").hasRole("USER")
+
                         // Allow these endpoints without authentication
                         .requestMatchers("/v1/auth/**").permitAll()
                         .requestMatchers("/v1/config").permitAll() // Mobile app needs this on launch

@@ -55,7 +55,8 @@ class AdminSecurityTests {
     @EnableWebSecurity
     @EnableWebMvc
     @Import({SecurityRuleConfig.class, StaffSecurityConfig.class, GlobalExceptionHandler.class,
-            StaffBootstrapRunner.class, AppVersionController.class, AppVersionService.class})
+            StaffBootstrapRunner.class, AppVersionController.class, AppVersionService.class,
+            AccountDeletionController.class})
     static class TestConfig {
         @Bean UserRepository users() { return mock(UserRepository.class); }
         @Bean StaffAccountRepository staffAccounts() { return mock(StaffAccountRepository.class); }
@@ -63,6 +64,7 @@ class AdminSecurityTests {
         @Bean StaffAuthService staffAuth() { return mock(StaffAuthService.class); }
         @Bean StaffAuthController staffController(StaffAuthService auth) { return new StaffAuthController(auth); }
         @Bean AppAuthService appAuth() { return mock(AppAuthService.class); }
+        @Bean AccountDeletionService accountDeletion() { return mock(AccountDeletionService.class); }
         @Bean AuthController authController(AppAuthService auth) { return new AuthController(auth); }
         @Bean MemberProbe probe() { return new MemberProbe(); }
         @Bean JwtService jwt() {
@@ -112,6 +114,35 @@ class AdminSecurityTests {
 
     @AfterEach
     void close() { if (context != null) context.close(); }
+
+    @Test
+    void onlyTheAuthenticatedMemberCanRequestDeletionAndOldAccessStopsWorking() throws Exception {
+        var deletion = context.getBean(AccountDeletionService.class);
+        String path = "/v1/account/deletion";
+        String request = "{\"firebaseToken\":\"fresh-firebase-token\"}";
+        mvc.perform(post(path).contentType("application/json").content(request))
+                .andExpect(status().isUnauthorized());
+        user.setRole("ROLE_ADMIN");
+        mvc.perform(post(path).contentType("application/json").content(request)
+                        .header("Authorization", "Bearer " + jwt.generateAccessToken(user)))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(deletion);
+        user.setRole("ROLE_USER");
+        String authorization = "Bearer " + jwt.generateAccessToken(user);
+        mvc.perform(post(path).header("Authorization", authorization)
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
+        doAnswer(call -> {
+            when(context.getBean(UserRepository.class).findById(user.getId())).thenReturn(Optional.empty());
+            return null;
+        }).when(deletion).requestDeletion(user.getId(), "fresh-firebase-token");
+        mvc.perform(post(path).header("Authorization", authorization)
+                        .contentType("application/json").content(request))
+                .andExpect(status().isAccepted());
+        mvc.perform(get("/v1/test/member").header("Authorization", authorization))
+                .andExpect(status().isUnauthorized());
+        verify(deletion).requestDeletion(user.getId(), "fresh-firebase-token");
+    }
 
     @Test
     void missingTokenAndMemberTokensCannotAuthenticateStaff() throws Exception {

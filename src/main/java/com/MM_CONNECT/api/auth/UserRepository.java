@@ -13,10 +13,18 @@ import java.util.UUID;
 @Repository
 public interface UserRepository extends JpaRepository<User, UUID> {
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findByPhoneNumber(String phoneNumber);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findByEmail(String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findByFirebaseUid(String firebaseUid);
+
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM member_account_deletions WHERE firebase_uid = :uid)",
+            nativeQuery = true)
+    boolean existsPendingDeletion(@Param("uid") String firebaseUid);
 
     boolean existsByPhoneNumber(String phoneNumber);
 

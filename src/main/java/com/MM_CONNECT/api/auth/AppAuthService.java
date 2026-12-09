@@ -1,6 +1,7 @@
 package com.MM_CONNECT.api.auth;
 
 import com.MM_CONNECT.api.auth.dto.TokenResponse;
+import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
 import com.google.firebase.auth.FirebaseToken;
@@ -26,7 +27,8 @@ public class AppAuthService {
     @Transactional
     public TokenResponse processFirebaseLogin(String firebaseTokenStr) {
         try {
-            FirebaseToken decodedToken = FirebaseAuth.getInstance().verifyIdToken(firebaseTokenStr);
+            FirebaseAuth firebase = FirebaseAuth.getInstance();
+            FirebaseToken decodedToken = firebase.verifyIdToken(firebaseTokenStr);
 
             // Extract whatever Google gives us (could be email from Google Sign-In, or phone from OTP)
             String email = (String) decodedToken.getClaims().get("email");
@@ -47,6 +49,15 @@ public class AppAuthService {
             }
 
             boolean isNew = existingUser.isEmpty();
+            if (isNew || existingUser.get().getFirebaseUid() == null) {
+                if (userRepository.existsPendingDeletion(decodedToken.getUid())) {
+                    var error = new ResponseStatusException(HttpStatus.FORBIDDEN, "Account deletion is in progress.");
+                    error.getBody().setProperty("code", "ACCOUNT_DELETION_PENDING");
+                    throw error;
+                }
+                // A cached Firebase token cannot provision or bind an account after cleanup.
+                firebase.verifyIdToken(firebaseTokenStr, true);
+            }
 
             // Create user if they don't exist
             User user = existingUser.orElseGet(() -> {
@@ -85,7 +96,13 @@ public class AppAuthService {
             return new TokenResponse(accessToken, refreshToken, isNew);
 
         } catch (FirebaseAuthException e) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired Firebase token");
+            var error = new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired Firebase token");
+            if (e.getAuthErrorCode() == AuthErrorCode.USER_NOT_FOUND
+                    || e.getAuthErrorCode() == AuthErrorCode.USER_DISABLED
+                    || e.getAuthErrorCode() == AuthErrorCode.REVOKED_ID_TOKEN) {
+                error.getBody().setProperty("code", "FIREBASE_ACCOUNT_UNAVAILABLE");
+            }
+            throw error;
         }
     }
 }
