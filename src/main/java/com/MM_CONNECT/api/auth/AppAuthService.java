@@ -1,6 +1,7 @@
 package com.MM_CONNECT.api.auth;
 
 import com.MM_CONNECT.api.auth.dto.TokenResponse;
+import com.MM_CONNECT.api.auth.otp.EmailOtpIdentity;
 import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
@@ -35,6 +36,16 @@ public class AppAuthService {
             String phoneNumber = (String) decodedToken.getClaims().get("phone_number");
 
             boolean verifiedEmail = email != null && Boolean.TRUE.equals(decodedToken.getClaims().get("email_verified"));
+
+            // A custom token can create a bare Firebase user after its original identity is deleted.
+            // Require the current verified email as well as the signed claim for OTP identities.
+            if (EmailOtpIdentity.ownsUid(decodedToken.getUid())) {
+                var identity = firebase.getUser(decodedToken.getUid());
+                if (!verifiedEmail || !identity.isEmailVerified() || identity.isDisabled()
+                        || !email.equalsIgnoreCase(identity.getEmail())) {
+                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "A verified Firebase identity is required.");
+                }
+            }
 
             if (email == null && phoneNumber == null) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "A verified Firebase identity is required.");

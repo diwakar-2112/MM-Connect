@@ -1,10 +1,21 @@
+<!doctype html>
 <html lang="en">
 <head>
-    <title>Google Sign-In Test</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MM-CONNECT Sign-In Test</title>
     <style>
-        body { font-family: Arial, sans-serif; padding: 50px; text-align: center; }
+        body { font-family: Arial, sans-serif; padding: 24px; text-align: center; }
         button { padding: 15px 30px; font-size: 18px; cursor: pointer; background: #db4437; color: white; border: none; border-radius: 5px; }
-        pre { background: #eee; padding: 20px; text-align: left; max-width: 600px; margin: 20px auto; overflow-x: auto; }
+        button:disabled { cursor: wait; opacity: 0.6; }
+        pre { background: #eee; padding: 20px; text-align: left; max-width: 600px; margin: 20px auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+        .otp-panel { max-width: 480px; margin: 32px auto; padding: 24px; text-align: left; border: 1px solid #d0d5dd; border-radius: 8px; }
+        .otp-panel h2 { margin-top: 0; }
+        .otp-panel form + form { margin-top: 20px; }
+        .otp-panel label { display: block; margin-bottom: 6px; }
+        .otp-panel input { display: block; box-sizing: border-box; width: 100%; margin-bottom: 10px; padding: 10px; font: inherit; border: 1px solid #667085; border-radius: 5px; }
+        .otp-panel button { padding: 10px 16px; font: inherit; background: #1d4ed8; }
+        .otp-panel pre { margin-bottom: 0; }
     </style>
 </head>
 <body>
@@ -12,11 +23,28 @@
 <h2>Login / Register to Spring Boot</h2>
 <button id="loginBtn">Sign in with Google</button>
 <pre id="output">Waiting for action...</pre>
+<a href="phone.html">Phone sign-in test</a>
+
+<section class="otp-panel" aria-labelledby="email-otp-title">
+    <h2 id="email-otp-title">Email OTP sign-in</h2>
+    <form id="email-otp-start">
+        <label for="otp-email">Test recipient email</label>
+        <input id="otp-email" type="email" autocomplete="email" maxlength="100" required>
+        <button id="otp-send" type="submit">Send OTP</button>
+    </form>
+    <form id="email-otp-verify" hidden>
+        <label for="otp-code">Six-digit code</label>
+        <input id="otp-code" type="text" inputmode="numeric" autocomplete="one-time-code"
+               pattern="[0-9]{6}" maxlength="6" required>
+        <button id="otp-confirm" type="submit">Verify OTP and sign in</button>
+    </form>
+    <pre id="otp-output" role="status" aria-atomic="true">Enter an email to receive a test code.</pre>
+</section>
 
 <!-- Firebase V10 Modular SDK via CDN -->
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getAuth, signInWithPopup, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+    import { getAuth, signInWithPopup, GoogleAuthProvider, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
 
     // === REPLACE THESE WITH YOUR FIREBASE PROJECT SETTINGS ===
     const firebaseConfig = {
@@ -56,6 +84,105 @@ projectId: "mm-connect-255c4",
 
         } catch (error) {
             out.innerText = "Error: " + error.message;
+        }
+    });
+
+    const otpStart = document.getElementById('email-otp-start');
+    const otpVerify = document.getElementById('email-otp-verify');
+    const otpEmail = document.getElementById('otp-email');
+    const otpCode = document.getElementById('otp-code');
+    const otpSend = document.getElementById('otp-send');
+    const otpConfirm = document.getElementById('otp-confirm');
+    const otpOutput = document.getElementById('otp-output');
+    let challenge = null;
+
+    function setOtpBusy(busy) {
+        for (const control of [otpEmail, otpCode, otpSend, otpConfirm]) {
+            control.disabled = busy;
+        }
+    }
+
+    function clearChallenge() {
+        challenge = null;
+        otpCode.value = '';
+        otpVerify.hidden = true;
+        otpSend.textContent = 'Send OTP';
+    }
+
+    async function postJson(path, body) {
+        const response = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+            const detail = data?.detail || `Request failed (HTTP ${response.status}).`;
+            const error = new Error(data?.code ? `${detail} (${data.code})` : detail);
+            error.apiCode = data?.code;
+            throw error;
+        }
+        if (!data) throw new Error('Backend returned an empty or invalid response.');
+        return data;
+    }
+
+    otpEmail.addEventListener('input', () => {
+        clearChallenge();
+        otpOutput.textContent = 'Send an OTP to this address.';
+    });
+
+    otpStart.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (otpSend.disabled) return;
+        const email = otpEmail.value.trim();
+        otpOutput.textContent = 'Sending OTP…';
+        setOtpBusy(true);
+        try {
+            const result = await postJson('/v1/auth/email-otp/start', { email });
+            if (!result.challengeId) throw new Error('Backend did not return a challenge ID.');
+            challenge = { email, id: result.challengeId };
+            otpCode.value = '';
+            otpVerify.hidden = false;
+            otpSend.textContent = 'Resend OTP';
+            otpOutput.textContent = `OTP sent to ${email}. Check your inbox or spam folder.\n` +
+                `Code expires in ${result.expiresInSeconds} seconds. You can resend after ${result.resendAfterSeconds} seconds.`;
+        } catch (error) {
+            otpOutput.textContent = `Could not send OTP. ${error.message}`;
+        } finally {
+            setOtpBusy(false);
+        }
+        if (challenge) otpCode.focus();
+    });
+
+    otpVerify.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (otpConfirm.disabled || !challenge) return;
+        const { email, id } = challenge;
+        otpOutput.textContent = 'Verifying the code…';
+        setOtpBusy(true);
+        try {
+            const result = await postJson('/v1/auth/email-otp/verify', {
+                email, challengeId: id, code: otpCode.value
+            });
+            clearChallenge();
+            if (!result.firebaseCustomToken) throw new Error('Backend did not return a Firebase custom token.');
+            otpOutput.textContent = 'OTP accepted. Creating the app session…';
+            const { user } = await signInWithCustomToken(auth, result.firebaseCustomToken);
+            const session = await postJson('/v1/auth/session', { firebaseToken: await user.getIdToken() });
+            if (!session.accessToken) throw new Error('Backend did not return an access token.');
+            otpOutput.textContent = 'Sign-in successful.\n' +
+                'Access token received.\n' +
+                `Refresh token received: ${session.refreshToken ? 'Yes' : 'No'}\n` +
+                `New account: ${session.isNewUser ? 'Yes' : 'No'}`;
+        } catch (error) {
+            if (error.apiCode === 'USE_EXISTING_SIGN_IN') {
+                clearChallenge();
+                otpOutput.textContent = 'This email is already registered. Please sign in using your original sign-in method.';
+            } else {
+                otpOutput.textContent = `Could not sign in. ${error.code || error.message}`;
+            }
+        } finally {
+            setOtpBusy(false);
         }
     });
 </script>
