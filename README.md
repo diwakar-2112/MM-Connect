@@ -10,12 +10,14 @@ profile discovery, connection requests, and contact sharing after acceptance.
 ## Key features
 
 - **Firebase authentication:** Google Sign-In and Phone OTP with backend JWTs.
+- **Staff authentication:** separate username/password sessions, private Superadmin
+  provisioning, Admin account management, and required initial password changes.
 - **Profile onboarding:** personal, family, community, education, career, and
   lifestyle details, together with partner preferences.
 - **Profile discovery:** paginated browsing with gender, age, and city filters,
   plus shortlist and pass actions.
-- **Onboarding access checks:** preview discovery before onboarding; complete a
-  profile to unlock selected-profile details.
+- **Member verification:** admin approval unlocks member access after onboarding;
+  later edits are reviewed while the last approved profile remains visible.
 - **Photo management:** direct JPEG uploads through signed storage URLs, with a
   maximum of five saved photos per account.
 - **Connection requests:** send, accept, decline, or withdraw requests, with
@@ -24,7 +26,7 @@ profile discovery, connection requests, and contact sharing after acceptance.
 ## Architecture
 
 The backend is a **modular monolith**, organized by application feature. Firebase
-handles the initial sign-in, while Spring Security and backend JWTs authenticate
+handles member sign-in; staff use a separate password flow. Spring Security and backend JWTs authenticate
 subsequent API requests. PostgreSQL stores application data; photo files live in
 S3-compatible storage.
 
@@ -35,7 +37,7 @@ flowchart LR
 
     subgraph Backend[MM-CONNECT Backend]
         API --> Security[Spring Security and JWT]
-        Security --> Modules[Auth, Profiles, Discovery, Connections, Media]
+        Security --> Modules[Auth, Profiles, Discovery, Connections, Media, Admin]
         Modules --> Persistence[Spring Data JPA]
     end
 
@@ -52,6 +54,7 @@ flowchart LR
 | Discovery | Filtered browsing, shortlists, and pass actions |
 | Connections | Request lifecycle and contact reveal |
 | Media | Signed upload/view URLs and photo quota enforcement |
+| Admin and verification | Staff permissions, profile review, approval and audit records |
 | Shared infrastructure | Configuration, validation, error handling, and migrations |
 
 ## Technology stack
@@ -72,7 +75,7 @@ flowchart LR
 **Sign in → Create a profile → Upload photos → Discover profiles → Connect → Share contact details**
 
 Signed-in users can explore discovery previews before completing onboarding.
-Profile details remain locked until onboarding is complete, and contact details
+Full member access remains locked until first admin approval, and contact details
 become available to connection participants after acceptance.
 
 ## Getting started
@@ -100,8 +103,11 @@ uploading photos.
 
 The core onboarding, discovery, photo upload, and connection flows are
 implemented. Saved partner preferences are not yet used for discovery matching.
-Photo visibility checks are implemented for selected-profile details; discovery
-photos and the standalone media-view endpoint still need privacy improvements.
+Admin verification APIs, member status and review history are implemented in source.
+Photo visibility checks cover profile details, discovery and media-view signing.
+Database and client integration checks for this release are still pending. See the
+[API handoff](agentkit/context/admin-verification-api.md) and
+[Postman requests](api-clients/postman/MM-CONNECT-Admin-R1.1.postman_collection.json).
 
 Chat, admin moderation, refresh/logout, and photo/account deletion are not yet
 implemented. The current configuration is intended for local development and

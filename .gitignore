@@ -39,3 +39,12 @@ firebase-admin.json
 /backup.sql
 /application.yml
 /V1_allow_schema.sql
+
+# Private local environment files
+.env
+.env.*
+!.env.example
+
+# Private production runtime inputs (examples under deploy/ are safe templates).
+*.env
+deploy/secrets/

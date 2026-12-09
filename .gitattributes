@@ -1,2 +1,5 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+/Dockerfile text eol=lf
+deploy/** text eol=lf
+.github/workflows/** text eol=lf

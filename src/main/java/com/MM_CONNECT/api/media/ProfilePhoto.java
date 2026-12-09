@@ -7,6 +7,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "profile_photos")
 public class ProfilePhoto {
+    public enum ModerationDecision { APPROVED, REJECTED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -48,4 +49,8 @@ public class ProfilePhoto {
     public String getVisibility() { return visibility; }
     public String getModerationStatus() { return moderationStatus; }
     public boolean isPrimary() { return isPrimary; }
+
+    public void decideModeration(ModerationDecision decision) {
+        moderationStatus = decision.name();
+    }
 }
