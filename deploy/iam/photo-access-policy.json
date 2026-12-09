@@ -2,12 +2,22 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "ReadAndUploadProfilePhotos",
+      "Sid": "ReadUploadAndDeleteProfilePhotos",
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
       "Resource": "arn:aws:s3:::mm-connect-testing-photos-qaconsole/profiles/*",
       "Condition": {
         "Bool": {"aws:SecureTransport": "true"}
+      }
+    },
+    {
+      "Sid": "ListProfilePhotoVersionsForDeletion",
+      "Effect": "Allow",
+      "Action": "s3:ListBucketVersions",
+      "Resource": "arn:aws:s3:::mm-connect-testing-photos-qaconsole",
+      "Condition": {
+        "Bool": {"aws:SecureTransport": "true"},
+        "StringLike": {"s3:prefix": "profiles/*/"}
       }
     }
   ]

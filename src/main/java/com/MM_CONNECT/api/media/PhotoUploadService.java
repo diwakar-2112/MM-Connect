@@ -33,7 +33,9 @@ public class PhotoUploadService {
         this.userRepository = userRepository;
     }
 
+    @Transactional
     public UploadLinkResponse generatePresignedPutUrl(UUID userId, String fileExtension) {
+        lockActiveAccount(userId);
         requireAvailablePhotoSlot(userId);
 
         // 1. Create a unique path for the photo in the bucket
@@ -60,9 +62,7 @@ public class PhotoUploadService {
     public void confirmAndSavePhoto(UUID userId, PhotoConfirmRequest request) {
         // Lock the account, which exists even before onboarding, until this save commits.
         // Every confirmation for the same account must count photos after acquiring it.
-        userRepository.findByIdForUpdate(userId)
-                .filter(user -> user.isActive() && user.getDeletedAt() == null)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Account not found."));
+        lockActiveAccount(userId);
         requireAvailablePhotoSlot(userId);
 
         String prefix = "profiles/" + userId + "/";
@@ -75,6 +75,12 @@ public class PhotoUploadService {
         photoRepository.save(photo);
 
         // (Later in Phase 4: we can trigger EXIF stripping or image blurring here)
+    }
+
+    private void lockActiveAccount(UUID userId) {
+        userRepository.findByIdForUpdate(userId)
+                .filter(user -> user.isActive() && user.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Account not found."));
     }
 
     private void requireAvailablePhotoSlot(UUID userId) {

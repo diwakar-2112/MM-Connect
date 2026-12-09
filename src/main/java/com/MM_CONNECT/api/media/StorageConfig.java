@@ -4,12 +4,16 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 import java.net.URI;
+import java.time.Duration;
 
 @Configuration
 public class StorageConfig {
@@ -36,21 +40,32 @@ public class StorageConfig {
     public S3Presigner s3Presigner() {
         S3Presigner.Builder builder = S3Presigner.builder()
                 .region(Region.of(region))
-                .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder()
-                        .pathStyleAccessEnabled(pathStyleAccessEnabled)
-                        .build());
-        if ("static".equals(credentialsMode)) {
-            builder.credentialsProvider(StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(accessKey, secretKey)));
-        } else if ("default".equals(credentialsMode)) {
-            // Environment credentials on Lightsail; role credentials on supported hosts.
-            builder.credentialsProvider(DefaultCredentialsProvider.create());
-        } else {
-            throw new IllegalStateException("Unsupported storage credentials mode");
-        }
+                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(pathStyleAccessEnabled).build())
+                .credentialsProvider(credentialsProvider());
         if (!endpoint.isBlank()) {
             builder.endpointOverride(URI.create(endpoint));
         }
         return builder.build();
+    }
+
+    @Bean
+    public S3Client s3Client() {
+        var builder = S3Client.builder()
+                .region(Region.of(region))
+                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(pathStyleAccessEnabled).build())
+                .credentialsProvider(credentialsProvider())
+                .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(20)));
+        if (!endpoint.isBlank()) {
+            builder.endpointOverride(URI.create(endpoint));
+        }
+        return builder.build();
+    }
+
+    private AwsCredentialsProvider credentialsProvider() {
+        return switch (credentialsMode) {
+            case "static" -> StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey));
+            case "default" -> DefaultCredentialsProvider.create();
+            default -> throw new IllegalStateException("Unsupported storage credentials mode");
+        };
     }
 }

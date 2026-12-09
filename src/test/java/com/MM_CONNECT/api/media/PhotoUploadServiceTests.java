@@ -108,7 +108,7 @@ class PhotoUploadServiceTests {
                 () -> service.confirmAndSavePhoto(userId, new PhotoConfirmRequest(oldLink.fileKey(), false))));
 
         verify(photos, times(1)).save(any(ProfilePhoto.class));
-        verify(users, times(2)).findByIdForUpdate(userId);
+        verify(users, times(3)).findByIdForUpdate(userId);
     }
 
     @Test
@@ -120,6 +120,14 @@ class PhotoUploadServiceTests {
 
         assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
         verifyNoInteractions(photos);
+    }
+
+    @Test
+    void deletedAccountCannotGetAnotherUploadUrl() {
+        when(users.findByIdForUpdate(userId)).thenReturn(Optional.empty());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> service.generatePresignedPutUrl(userId, ".jpg")).getStatusCode());
+        verifyNoInteractions(photos, presigner);
     }
 
     private void assertPhotoLimit(ResponseStatusException error) {

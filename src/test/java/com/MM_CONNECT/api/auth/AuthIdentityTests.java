@@ -1,6 +1,8 @@
 package com.MM_CONNECT.api.auth;
 
+import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthException;
 import com.google.firebase.auth.FirebaseToken;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
@@ -11,6 +13,53 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AuthIdentityTests {
+    @Test
+    void deletedIdentityCannotBeRecreatedBeforeOrAfterCleanup() throws Exception {
+        var users = mock(UserRepository.class);
+        var jwt = mock(JwtService.class);
+        var firebase = mock(FirebaseAuth.class);
+        var token = mock(FirebaseToken.class);
+        when(token.getUid()).thenReturn("deleted-uid");
+        when(token.getClaims()).thenReturn(Map.of("email", "member@example.test", "email_verified", true));
+        when(firebase.verifyIdToken("cached-token")).thenReturn(token);
+        when(users.existsPendingDeletion("deleted-uid")).thenReturn(true, false);
+        var removed = mock(FirebaseAuthException.class);
+        when(removed.getAuthErrorCode()).thenReturn(AuthErrorCode.USER_NOT_FOUND);
+        when(firebase.verifyIdToken("cached-token", true)).thenThrow(removed);
+        try (var firebaseStatic = mockStatic(FirebaseAuth.class)) {
+            firebaseStatic.when(FirebaseAuth::getInstance).thenReturn(firebase);
+            var service = new AppAuthService(users, jwt);
+            var pending = assertThrows(ResponseStatusException.class,
+                    () -> service.processFirebaseLogin("cached-token"));
+            assertEquals(403, pending.getStatusCode().value());
+            assertEquals("ACCOUNT_DELETION_PENDING", pending.getBody().getProperties().get("code"));
+            var completed = assertThrows(ResponseStatusException.class,
+                    () -> service.processFirebaseLogin("cached-token"));
+            assertEquals(401, completed.getStatusCode().value());
+            assertEquals("FIREBASE_ACCOUNT_UNAVAILABLE", completed.getBody().getProperties().get("code"));
+        }
+        verify(users, never()).save(any());
+        verifyNoInteractions(jwt);
+    }
+
+    @Test
+    void freshFirebaseAccountCanRegisterAndReceivesExistingSessionContract() throws Exception {
+        var users = mock(UserRepository.class);
+        var jwt = mock(JwtService.class);
+        var firebase = mock(FirebaseAuth.class);
+        var token = mock(FirebaseToken.class);
+        when(token.getUid()).thenReturn("fresh-uid");
+        when(token.getClaims()).thenReturn(Map.of("email", "member@example.test", "email_verified", true));
+        when(firebase.verifyIdToken("fresh-token")).thenReturn(token);
+        when(firebase.verifyIdToken("fresh-token", true)).thenReturn(token);
+        when(users.save(any())).thenAnswer(call -> call.getArgument(0));
+        try (var firebaseStatic = mockStatic(FirebaseAuth.class)) {
+            firebaseStatic.when(FirebaseAuth::getInstance).thenReturn(firebase);
+            assertTrue(new AppAuthService(users, jwt).processFirebaseLogin("fresh-token").isNewUser());
+        }
+        verify(users).save(argThat(user -> "fresh-uid".equals(user.getFirebaseUid())));
+    }
+
     @Test
     void unverifiedEmailCannotClaimAnExistingAccount() throws Exception {
         var users = mock(UserRepository.class);
