@@ -29,15 +29,36 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Run backend tests
-        run: bash ./mvnw -B -ntp '-Dtest=*Tests,!ApiApplicationTests' test
+      - name: Test and package the production JAR
+        run: bash ./mvnw -B -ntp -Pproduction-image '-Dtest=*Tests,!ApiApplicationTests' package
 
       - name: Build and package the API image
         shell: bash
         run: |
+          jar_file=target/api-0.0.1-SNAPSHOT.jar
+          python3 - "$jar_file" <<'PY'
+          from pathlib import Path
+          import sys
+          from zipfile import ZipFile
+
+          resources = Path("src/main/resources")
+          expected = {"application-prod.yml"}
+          expected.update(path.relative_to(resources).as_posix()
+                          for path in resources.glob("db/migration/*.sql"))
+          prefix = "BOOT-INF/classes/"
+          with ZipFile(sys.argv[1]) as artifact:
+              packaged = {name.removeprefix(prefix) for name in artifact.namelist()
+                          if name.startswith(prefix) and not name.endswith(("/", ".class"))}
+          if packaged != expected:
+              raise SystemExit("Unexpected production JAR resources. Check the production-image profile.")
+          PY
+
+          artifact_dir="$RUNNER_TEMP/mm-connect-build-context"
+          install -D -m 0644 "$jar_file" "$artifact_dir/api.jar"
           release_id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           image="mm-connect-api:testing-$GITHUB_SHA-$release_id"
-          docker build --pull --platform linux/amd64 \
+          docker build --pull --platform linux/amd64 --target ci-runtime \
+            --build-context "api-jar=$artifact_dir" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$image" .
           docker image save "$image" | gzip -1 > "$RUNNER_TEMP/mm-connect-api.tar.gz"
 
