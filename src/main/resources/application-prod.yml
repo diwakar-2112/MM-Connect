@@ -44,6 +44,14 @@ server:
     max-connections: 100
     accept-count: 20
 
+auth:
+  email-otp:
+    enabled: ${EMAIL_OTP_ENABLED:false}
+    hmac-key: ${EMAIL_OTP_HMAC_KEY:}
+    sender: ${EMAIL_OTP_SENDER:}
+    smtp-password: ${EMAIL_OTP_SMTP_PASSWORD:}
+    daily-send-limit: ${EMAIL_OTP_DAILY_SEND_LIMIT:100}
+
 security:
   jwt:
     secret-key: ${JWT_SECRET}
