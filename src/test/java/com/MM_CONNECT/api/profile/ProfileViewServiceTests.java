@@ -7,6 +7,8 @@ import com.MM_CONNECT.api.matching.UserInteractionRepository;
 import com.MM_CONNECT.api.media.PhotoUploadService;
 import com.MM_CONNECT.api.media.ProfilePhoto;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
+import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityField;
+import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,7 +50,9 @@ class ProfileViewServiceTests {
         connections = mock(ConnectionRequestRepository.class);
         photos = mock(ProfilePhotoRepository.class);
         photoUrls = mock(PhotoUploadService.class);
-        service = new ProfileViewService(users, profiles, interactions, connections, photos, photoUrls);
+        var visibility = mock(ProfileVisibilityService.class);
+        when(visibility.readForMember()).thenReturn(ProfileVisibilityField.defaults());
+        service = new ProfileViewService(users, profiles, interactions, connections, photos, photoUrls, visibility);
 
         viewer = new User(null, "viewer@example.test");
         viewer.setId(viewerId);

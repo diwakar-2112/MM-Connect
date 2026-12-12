@@ -15,6 +15,8 @@ import com.MM_CONNECT.api.config.version.AppVersionPolicy.Platform;
 import com.MM_CONNECT.api.config.version.AppVersionPolicyRepository;
 import com.MM_CONNECT.api.config.version.AppVersionService;
 import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
+import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityController;
+import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityService;
 import com.MM_CONNECT.api.verification.VerificationDtos.PhotoDecisionResult;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.AfterEach;
@@ -34,9 +36,11 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.List;
+import java.util.Map;
 import java.time.Instant;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
@@ -58,11 +62,12 @@ class AdminSecurityTests {
     @EnableWebMvc
     @Import({SecurityRuleConfig.class, StaffSecurityConfig.class, GlobalExceptionHandler.class,
             StaffBootstrapRunner.class, AppVersionController.class, AppVersionService.class,
-            AccountDeletionController.class, EmailOtpController.class})
+            AccountDeletionController.class, EmailOtpController.class, ProfileVisibilityController.class})
     static class TestConfig {
         @Bean UserRepository users() { return mock(UserRepository.class); }
         @Bean StaffAccountRepository staffAccounts() { return mock(StaffAccountRepository.class); }
         @Bean AppVersionPolicyRepository appVersionPolicies() { return mock(AppVersionPolicyRepository.class); }
+        @Bean ProfileVisibilityService profileVisibility() { return mock(ProfileVisibilityService.class); }
         @Bean StaffAuthService staffAuth() { return mock(StaffAuthService.class); }
         @Bean StaffAuthController staffController(StaffAuthService auth) { return new StaffAuthController(auth); }
         @Bean AppAuthService appAuth() { return mock(AppAuthService.class); }
@@ -392,6 +397,36 @@ class AdminSecurityTests {
                         .contentType("application/json").content(APP_VERSION_REQUEST))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
         verify(context.getBean(AppVersionPolicyRepository.class), never()).save(any());
+    }
+
+    @Test
+    void onlySuperadminCanReadAndUpdateProfileVisibility() throws Exception {
+        String path = "/v1/admin/permissions/profile-visibility";
+        String body = "{\"expectedVersion\":0,\"visibility\":{\"age\":false}}";
+        var service = context.getBean(ProfileVisibilityService.class);
+
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(patch(path).header("Authorization", "Bearer " + jwt.generateAccessToken(user))
+                .contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+
+        user.setRole("ROLE_ADMIN");
+        mvc.perform(get(path).header("Authorization", staffAuthorization())).andExpect(status().isForbidden());
+        mvc.perform(patch(path).header("Authorization", staffAuthorization()).contentType("application/json")
+                .content(body)).andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+
+        user.setRole("ROLE_SUPERADMIN");
+        when(service.getSettings(user.getId())).thenReturn(new ProfileVisibilityService.Settings(0, Map.of("age", true)));
+        when(service.updateSettings(eq(user.getId()), any()))
+                .thenReturn(new ProfileVisibilityService.Settings(1, Map.of("age", false)));
+        mvc.perform(get(path).header("Authorization", staffAuthorization())).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.visibility.age").value(true));
+        mvc.perform(patch(path).header("Authorization", staffAuthorization()).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.visibility.age").value(false));
+        verify(service).updateSettings(eq(user.getId()), argThat(request ->
+                request.expectedVersion().longValue() == 0 && !request.visibility().get("age").booleanValue()));
     }
 
     @Test

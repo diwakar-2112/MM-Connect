@@ -62,6 +62,41 @@ class PhotoAccessServiceTests {
     }
 
     @Test
+    void lockedDiscoveryViewerCanSeeOnlyAnApprovedPrimaryPhotoWithGeneralVisibility() {
+        viewer.setVerified(false);
+        assertFalse(service.canViewDiscoveryPreview(viewerId, photo));
+        photo.decideModeration(ProfilePhoto.ModerationDecision.REJECTED);
+        assertFalse(service.canViewDiscoveryPreview(viewerId, photo));
+        photo.decideModeration(ProfilePhoto.ModerationDecision.APPROVED);
+        assertTrue(service.canViewDiscoveryPreview(viewerId, photo));
+        assertFalse(service.canView(viewerId, photo));
+
+        var secondary = new ProfilePhoto(targetId, "secondary.jpg", false);
+        secondary.decideModeration(ProfilePhoto.ModerationDecision.APPROVED);
+        assertFalse(service.canViewDiscoveryPreview(viewerId, secondary));
+        ReflectionTestUtils.setField(photo, "visibility", "ACCEPTED_ONLY");
+        when(connections.existsBySenderIdAndReceiverIdAndStatus(viewerId, targetId, "ACCEPTED")).thenReturn(true);
+        assertFalse(service.canViewDiscoveryPreview(viewerId, photo));
+    }
+
+    @Test
+    void discoveryPreviewsRequireAnActiveViewerAndPublishedTargetWithoutBlocks() {
+        photo.decideModeration(ProfilePhoto.ModerationDecision.APPROVED);
+        viewer.setVerified(false);
+        target.setVerified(false);
+        assertFalse(service.canViewDiscoveryPreview(viewerId, photo));
+        target.setVerified(true);
+        viewer.setActive(false);
+        assertFalse(service.canViewDiscoveryPreview(viewerId, photo));
+        viewer.setActive(true);
+        when(interactions.existsByActorIdAndTargetIdAndAction(viewerId, targetId, "BLOCKED")).thenReturn(true);
+        assertFalse(service.canViewDiscoveryPreview(viewerId, photo));
+        when(interactions.existsByActorIdAndTargetIdAndAction(viewerId, targetId, "BLOCKED")).thenReturn(false);
+        when(interactions.existsByActorIdAndTargetIdAndAction(targetId, viewerId, "BLOCKED")).thenReturn(true);
+        assertFalse(service.canViewDiscoveryPreview(viewerId, photo));
+    }
+
+    @Test
     void unverifiedOwnerCanSeeTheirOwnPendingPhotos() {
         target.setVerified(false);
         assertTrue(service.canView(targetId, photo));
