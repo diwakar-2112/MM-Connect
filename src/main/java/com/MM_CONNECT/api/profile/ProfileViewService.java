@@ -8,13 +8,13 @@ import com.MM_CONNECT.api.media.PhotoUploadService;
 import com.MM_CONNECT.api.media.ProfilePhoto;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
 import com.MM_CONNECT.api.profile.dto.ProfileViewResponse;
+import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityField;
+import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDate;
-import java.time.Period;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,19 +27,22 @@ public class ProfileViewService {
     private final ConnectionRequestRepository connectionRepository;
     private final ProfilePhotoRepository photoRepository;
     private final PhotoUploadService photoUploadService;
+    private final ProfileVisibilityService visibilityService;
 
     public ProfileViewService(UserRepository userRepository,
                               ProfileRepository profileRepository,
                               UserInteractionRepository interactionRepository,
                               ConnectionRequestRepository connectionRepository,
                               ProfilePhotoRepository photoRepository,
-                              PhotoUploadService photoUploadService) {
+                              PhotoUploadService photoUploadService,
+                              ProfileVisibilityService visibilityService) {
         this.userRepository = userRepository;
         this.profileRepository = profileRepository;
         this.interactionRepository = interactionRepository;
         this.connectionRepository = connectionRepository;
         this.photoRepository = photoRepository;
         this.photoUploadService = photoUploadService;
+        this.visibilityService = visibilityService;
     }
 
     @Transactional(readOnly = true)
@@ -88,7 +91,8 @@ public class ProfileViewService {
                         photo.isPrimary()))
                 .toList();
 
-        return new ProfileViewResponse(toProfileDetails(profile, target.isVerified()), photoViews);
+        var visibility = owner ? ProfileVisibilityField.defaults() : visibilityService.readForMember();
+        return new ProfileViewResponse(new MemberProfileDetails(visibility).from(profile, target.isVerified()), photoViews);
     }
 
     private boolean canViewPhoto(ProfilePhoto photo, boolean owner, boolean verifiedViewer, boolean accepted) {
@@ -103,46 +107,6 @@ public class ProfileViewService {
             case "ACCEPTED_ONLY" -> accepted;
             default -> false;
         };
-    }
-
-    private ProfileViewResponse.ProfileDetails toProfileDetails(Profile profile, boolean verified) {
-        boolean showCommunity = profile.isShowCommunity();
-        return new ProfileViewResponse.ProfileDetails(
-                profile.getUserId(),
-                profile.getProfileCreatedFor(),
-                profile.getFullName(),
-                profile.getGender(),
-                Period.between(profile.getDateOfBirth(), LocalDate.now()).getYears(),
-                profile.getHeightCm(),
-                profile.getMaritalStatus(),
-                profile.getMotherTongue(),
-                profile.getReligion(),
-                showCommunity ? profile.getCommunity() : null,
-                showCommunity ? profile.getSubCommunity() : null,
-                showCommunity,
-                profile.getPaternalGotra(),
-                profile.getMaternalGotra(),
-                profile.getSampradaya(),
-                profile.getHighestQualification(),
-                profile.getFieldOfStudy(),
-                profile.getProfessionDomain(),
-                profile.getEmploymentType(),
-                profile.getCurrentCity(),
-                profile.getCurrentState(),
-                profile.getNativePlace(),
-                profile.getNativeDistrict(),
-                profile.getWorkCity(),
-                profile.getRelocationPreference(),
-                profile.getFamilyType(),
-                profile.getFatherOccupation(),
-                profile.getMotherOccupation(),
-                profile.getSiblings(),
-                profile.getFoodPreference(),
-                profile.getSmoking(),
-                profile.getAlcohol(),
-                profile.getInterests(),
-                profile.getWeekendPreference(),
-                verified);
     }
 
     private ResponseStatusException profileNotFound() {
