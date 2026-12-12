@@ -38,17 +38,28 @@ public class PhotoAccessService {
         if (viewer == null) return false;
         if (viewerId.equals(photo.getUserId())) return true;
         if (!viewer.isVerified() || !profiles.existsById(viewerId)) return false;
-        User target = users.findById(photo.getUserId()).filter(this::active).orElse(null);
-        if (target == null || !target.isVerified() || !profiles.existsById(target.getId())) return false;
-        if (interactions.existsByActorIdAndTargetIdAndAction(viewerId, target.getId(), "BLOCKED")
-                || interactions.existsByActorIdAndTargetIdAndAction(target.getId(), viewerId, "BLOCKED")) return false;
-        if (!"APPROVED".equals(photo.getModerationStatus())) return false;
+        if (!isEligibleMemberPhoto(viewerId, photo)) return false;
         return switch (photo.getVisibility()) {
             case "ALL_VERIFIED" -> true;
-            case "ACCEPTED_ONLY" -> connections.existsBySenderIdAndReceiverIdAndStatus(viewerId, target.getId(), "ACCEPTED")
-                    || connections.existsBySenderIdAndReceiverIdAndStatus(target.getId(), viewerId, "ACCEPTED");
+            case "ACCEPTED_ONLY" -> connections.existsBySenderIdAndReceiverIdAndStatus(viewerId, photo.getUserId(), "ACCEPTED")
+                    || connections.existsBySenderIdAndReceiverIdAndStatus(photo.getUserId(), viewerId, "ACCEPTED");
             default -> false;
         };
+    }
+
+    public boolean canViewDiscoveryPreview(UUID viewerId, ProfilePhoto photo) {
+        return photo.isPrimary() && "ALL_VERIFIED".equals(photo.getVisibility())
+                && users.findById(viewerId).filter(this::active).isPresent()
+                && isEligibleMemberPhoto(viewerId, photo);
+    }
+
+    private boolean isEligibleMemberPhoto(UUID viewerId, ProfilePhoto photo) {
+        if (!"APPROVED".equals(photo.getModerationStatus())) return false;
+        UUID targetId = photo.getUserId();
+        return users.findById(targetId).filter(this::active).filter(User::isVerified).isPresent()
+                && profiles.existsById(targetId)
+                && !interactions.existsByActorIdAndTargetIdAndAction(viewerId, targetId, "BLOCKED")
+                && !interactions.existsByActorIdAndTargetIdAndAction(targetId, viewerId, "BLOCKED");
     }
 
     private boolean active(User user) { return user.isActive() && user.getDeletedAt() == null; }

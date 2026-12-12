@@ -84,7 +84,7 @@ public class DiscoveryController {
 
         List<DiscoveryCardDto> feed = new ArrayList<>();
         for (MatchProfile match : matchPage.getContent()) {
-            DiscoveryCardDto card = buildCard(myUserId, match);
+            DiscoveryCardDto card = buildCard(myUserId, match, profileLocked);
             if (card != null) feed.add(card);
         }
 
@@ -144,7 +144,7 @@ public class DiscoveryController {
         List<DiscoveryCardDto> result = new ArrayList<>();
         for (UserInteraction item : shortlisted) {
             matchRepository.findById(item.getTargetId()).ifPresent(match -> {
-                DiscoveryCardDto card = buildCard(myUserId, match);
+                DiscoveryCardDto card = buildCard(myUserId, match, false);
                 if (card != null) result.add(card);
             });
         }
@@ -152,7 +152,7 @@ public class DiscoveryController {
     }
 
     // Helper method to build a UI Card cleanly
-    private DiscoveryCardDto buildCard(UUID viewerId, MatchProfile match) {
+    private DiscoveryCardDto buildCard(UUID viewerId, MatchProfile match, boolean previewOnly) {
         if (!match.isActive() || userRepository.findById(match.getUserId())
                 .filter(u -> u.isActive() && u.getDeletedAt() == null && u.isVerified()).isEmpty()
                 || blocked(viewerId, match.getUserId())) return null;
@@ -160,9 +160,10 @@ public class DiscoveryController {
         if (profileDetails == null) return null;
 
         String photoUrl = null;
-        Optional<ProfilePhoto> mainPhoto = photoRepository.findAll().stream()
-                .filter(p -> p.getUserId().equals(match.getUserId()) && p.isPrimary()
-                        && photoAccess.canView(viewerId, p))
+        Optional<ProfilePhoto> mainPhoto = photoRepository.findProfilePhotos(match.getUserId()).stream()
+                .filter(ProfilePhoto::isPrimary)
+                .filter(photo -> previewOnly ? photoAccess.canViewDiscoveryPreview(viewerId, photo)
+                        : photoAccess.canView(viewerId, photo))
                 .findFirst();
 
         if (mainPhoto.isPresent()) {
