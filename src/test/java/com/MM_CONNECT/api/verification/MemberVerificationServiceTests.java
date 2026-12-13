@@ -8,6 +8,8 @@ import com.MM_CONNECT.api.profile.PartnerPreferenceRepository;
 import com.MM_CONNECT.api.profile.Profile;
 import com.MM_CONNECT.api.profile.ProfileRepository;
 import com.MM_CONNECT.api.profile.ProfileWriter;
+import com.MM_CONNECT.api.profile.contact.ContactDetails;
+import com.MM_CONNECT.api.profile.contact.ContactDetailsService;
 import com.MM_CONNECT.api.profile.dto.EducationLevel;
 import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
 import com.MM_CONNECT.api.profile.dto.SiblingDetail;
@@ -24,12 +26,14 @@ import static org.mockito.Mockito.*;
 
 public class MemberVerificationServiceTests {
     private final UUID userId = UUID.randomUUID();
+    private final ContactDetails personal = new ContactDetails("personal@example.test", "+12025550100");
     private User user;
     private UserRepository users;
     private ProfileRepository profiles;
     private ProfileWriter writer;
     private ProfileReviewRepository reviews;
     private MemberVerificationService service;
+    private ContactDetailsService contacts;
     private final ReviewPayloadCodec codec = new ReviewPayloadCodec();
 
     @BeforeEach
@@ -47,28 +51,40 @@ public class MemberVerificationServiceTests {
             if (review.getId() == null) ReflectionTestUtils.setField(review, "id", UUID.randomUUID());
             return review;
         });
-        service = new MemberVerificationService(users, profiles, writer, reviews, codec, mock(AuditEventRepository.class));
+        contacts = mock(ContactDetailsService.class);
+        service = new MemberVerificationService(users, profiles, writer, reviews, codec, mock(AuditEventRepository.class),
+                contacts);
     }
 
     @Test
     void initialSubmissionStaysUnpublishedAndLocked() {
         var payload = payload();
-        var response = service.submit(userId, payload, true);
+        var response = service.submitInitial(userId, payload, personal);
         assertEquals("UNDER_REVIEW", response.status());
         assertFalse(response.discoveryFeedUnlocked());
         assertFalse(user.isVerified());
         verify(writer).write(userId, payload, false);
         verify(users).findByIdForUpdate(userId);
+        verify(contacts).saveForOnboarding(user, personal);
+    }
+
+    @Test
+    void initialSubmissionRequiresPersonalContactsBeforeWritingAReview() {
+        var failure = assertThrows(ResponseStatusException.class, () -> service.submitInitial(userId, payload(), null));
+        assertEquals(400, failure.getStatusCode().value());
+        assertEquals("CONTACT_DETAILS_REQUIRED", failure.getBody().getProperties().get("code"));
+        verifyNoInteractions(writer, reviews, contacts);
     }
 
     @Test
     void approvedMembersEditsDoNotOverwriteCanonicalProfileOrRemoveApproval() {
         user.setVerified(true);
         when(profiles.existsById(userId)).thenReturn(true);
-        var response = service.submit(userId, payload(), false);
+        var response = service.submitEdit(userId, payload());
         assertTrue(response.discoveryFeedUnlocked());
         assertTrue(user.isVerified());
         verifyNoInteractions(writer);
+        verifyNoInteractions(contacts);
         verify(reviews).saveAndFlush(any(ProfileReview.class));
     }
 
@@ -77,7 +93,7 @@ public class MemberVerificationServiceTests {
         ProfileReview previous = new ProfileReview(userId, codec.encode(payload()));
         when(profiles.existsById(userId)).thenReturn(true);
         when(reviews.findByUserIdAndStatus(userId, ReviewStatus.PENDING)).thenReturn(Optional.of(previous));
-        service.submit(userId, payload(), false);
+        service.submitEdit(userId, payload());
         assertEquals(ReviewStatus.SUPERSEDED, previous.getStatus());
         var order = inOrder(reviews);
         order.verify(reviews).findByUserIdAndStatus(userId, ReviewStatus.PENDING);
@@ -244,16 +260,16 @@ public class MemberVerificationServiceTests {
     @Test
     void duplicateOnboardingAndEditingMissingProfileDoNotSave() {
         when(profiles.existsById(userId)).thenReturn(true);
-        assertThrows(ResponseStatusException.class, () -> service.submit(userId, payload(), true));
+        assertThrows(ResponseStatusException.class, () -> service.submitInitial(userId, payload(), personal));
         when(profiles.existsById(userId)).thenReturn(false);
-        assertThrows(ResponseStatusException.class, () -> service.submit(userId, payload(), false));
-        verifyNoInteractions(reviews, writer);
+        assertThrows(ResponseStatusException.class, () -> service.submitEdit(userId, payload()));
+        verifyNoInteractions(reviews, writer, contacts);
     }
 
     @Test
     void suspendedAccountCannotSubmitEvenAfterItHasAnAccessToken() {
         user.setActive(false);
-        assertThrows(ResponseStatusException.class, () -> service.submit(userId, payload(), true));
+        assertThrows(ResponseStatusException.class, () -> service.submitInitial(userId, payload(), personal));
         verifyNoInteractions(profiles, reviews, writer);
     }
 
