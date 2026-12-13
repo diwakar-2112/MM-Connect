@@ -22,15 +22,17 @@ public class PhotoUploadService {
     private final S3Presigner presigner;
     private final ProfilePhotoRepository photoRepository;
     private final UserRepository userRepository;
+    private final PhotoRemovalQueue removals;
 
     @Value("${cloud.storage.bucket}")
     private String bucketName;
 
     public PhotoUploadService(S3Presigner presigner, ProfilePhotoRepository photoRepository,
-                              UserRepository userRepository) {
+                              UserRepository userRepository, PhotoRemovalQueue removals) {
         this.presigner = presigner;
         this.photoRepository = photoRepository;
         this.userRepository = userRepository;
+        this.removals = removals;
     }
 
     @Transactional
@@ -63,15 +65,24 @@ public class PhotoUploadService {
         // Lock the account, which exists even before onboarding, until this save commits.
         // Every confirmation for the same account must count photos after acquiring it.
         lockActiveAccount(userId);
-        requireAvailablePhotoSlot(userId);
 
         String prefix = "profiles/" + userId + "/";
         if (!request.fileKey().startsWith(prefix)
                 || !request.fileKey().substring(prefix.length()).matches("[0-9a-fA-F-]{36}\\.jpg")) {
+            requireAvailablePhotoSlot(userId);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use the fileKey issued for your own JPEG upload.");
         }
-        // Saves the link into PostgreSQL!
-        ProfilePhoto photo = new ProfilePhoto(userId, request.fileKey(), request.isPrimary());
+        if (removals.wasRemoved(request.fileKey())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This photo was removed. Start a new upload.");
+        }
+        var existing = photoRepository.findFirstByStorageKey(request.fileKey());
+        if (existing.isPresent()) {
+            if (userId.equals(existing.get().getUserId())) return;
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use the fileKey issued for your own JPEG upload.");
+        }
+        requireAvailablePhotoSlot(userId);
+        boolean primary = request.isPrimary() && !photoRepository.existsByUserIdAndIsPrimaryTrue(userId);
+        ProfilePhoto photo = new ProfilePhoto(userId, request.fileKey(), primary);
         photoRepository.save(photo);
 
         // (Later in Phase 4: we can trigger EXIF stripping or image blurring here)

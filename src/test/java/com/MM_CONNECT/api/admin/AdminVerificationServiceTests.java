@@ -6,6 +6,7 @@ import com.MM_CONNECT.api.media.PhotoUploadService;
 import com.MM_CONNECT.api.media.ProfilePhoto;
 import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
+import com.MM_CONNECT.api.media.ProfilePhotoGallery;
 import com.MM_CONNECT.api.profile.ProfileWriter;
 import com.MM_CONNECT.api.verification.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,7 +56,7 @@ class AdminVerificationServiceTests {
         when(reviews.findReviewUserId(reviewId)).thenReturn(Optional.of(memberId));
         when(reviews.findById(reviewId)).thenReturn(Optional.of(review));
         service = new AdminVerificationService(access, users, reviews, codec, writer, audit,
-                photos, mock(PhotoUploadService.class));
+                photos, mock(PhotoUploadService.class), mock(ProfilePhotoGallery.class));
     }
 
     @ParameterizedTest

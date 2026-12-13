@@ -56,6 +56,32 @@ class ProfilePhotoCleanupTests {
         assertThrows(SdkClientException.class, () -> cleanup.deletePhotos(memberId));
     }
 
+    @Test
+    void removingOnePhotoDoesNotPurgeObjectsWithSimilarKeys() {
+        var pages = mock(ListObjectVersionsIterable.class);
+        var page = ListObjectVersionsResponse.builder()
+                .versions(ObjectVersion.builder().key(unconfirmedKey).versionId("selected").build(),
+                        ObjectVersion.builder().key(unconfirmedKey + ".backup").versionId("different").build())
+                .deleteMarkers(DeleteMarkerEntry.builder().key(unconfirmedKey).versionId("marker").build())
+                .build();
+        when(pages.iterator()).thenReturn(List.of(page).iterator());
+        when(storage.listObjectVersionsPaginator(request)).thenReturn(pages);
+        when(storage.deleteObjects(org.mockito.ArgumentMatchers.<Consumer<DeleteObjectsRequest.Builder>>any()))
+                .thenAnswer(call -> {
+                    var builder = DeleteObjectsRequest.builder();
+                    call.<Consumer<DeleteObjectsRequest.Builder>>getArgument(0).accept(builder);
+                    assertEquals(List.of("selected", "marker"), builder.build().delete().objects().stream()
+                            .map(ObjectIdentifier::versionId).toList());
+                    return DeleteObjectsResponse.builder().build();
+                });
+
+        cleanup.deletePhoto(unconfirmedKey);
+
+        verify(storage).deleteObject(org.mockito.ArgumentMatchers.<Consumer<DeleteObjectRequest.Builder>>any());
+        verify(storage).listObjectVersionsPaginator(request);
+        verify(storage).deleteObjects(org.mockito.ArgumentMatchers.<Consumer<DeleteObjectsRequest.Builder>>any());
+    }
+
     private void givePages(ListObjectVersionsResponse... responses) {
         var pages = mock(ListObjectVersionsIterable.class);
         when(pages.iterator()).thenReturn(List.of(responses).iterator());

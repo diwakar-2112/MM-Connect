@@ -13,6 +13,9 @@ public interface ProfilePhotoRepository extends JpaRepository<ProfilePhoto, UUID
     long countByUserId(UUID userId);
     Optional<ProfilePhoto> findFirstByStorageKey(String storageKey);
     Optional<ProfilePhoto> findByIdAndUserId(UUID id, UUID userId);
+    boolean existsByUserIdAndIsPrimaryTrue(UUID userId);
+    boolean existsByStorageKey(String storageKey);
+    List<ProfilePhoto> findAllByUserIdAndStorageKey(UUID userId, String storageKey);
 
     @Query("""
         SELECT p FROM ProfilePhoto p

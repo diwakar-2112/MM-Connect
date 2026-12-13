@@ -21,13 +21,25 @@ public class ProfilePhotoCleanup {
     }
 
     public void deletePhotos(UUID userId) {
+        deleteVersions("profiles/" + userId + "/", null);
+    }
+
+    void deletePhoto(String key) {
+        s3.deleteObject(delete -> delete.bucket(bucket).key(key));
+        // The storage policy grants version listing for folder prefixes ending in a slash.
+        deleteVersions(key.substring(0, key.lastIndexOf('/') + 1), key);
+    }
+
+    private void deleteVersions(String prefix, String exactKey) {
         var request = ListObjectVersionsRequest.builder()
-                .bucket(bucket).prefix("profiles/" + userId + "/").build();
+                .bucket(bucket).prefix(prefix).build();
         for (var page : s3.listObjectVersionsPaginator(request)) {
             var objects = new ArrayList<ObjectIdentifier>();
-            page.versions().forEach(version -> objects.add(ObjectIdentifier.builder()
+            page.versions().stream().filter(version -> exactKey == null || exactKey.equals(version.key()))
+                    .forEach(version -> objects.add(ObjectIdentifier.builder()
                     .key(version.key()).versionId(version.versionId()).build()));
-            page.deleteMarkers().forEach(marker -> objects.add(ObjectIdentifier.builder()
+            page.deleteMarkers().stream().filter(marker -> exactKey == null || exactKey.equals(marker.key()))
+                    .forEach(marker -> objects.add(ObjectIdentifier.builder()
                     .key(marker.key()).versionId(marker.versionId()).build()));
             if (!objects.isEmpty()) {
                 var result = s3.deleteObjects(delete -> delete.bucket(bucket)
