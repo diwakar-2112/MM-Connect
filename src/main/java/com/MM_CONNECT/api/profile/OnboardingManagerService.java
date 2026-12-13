@@ -2,6 +2,7 @@ package com.MM_CONNECT.api.profile;
 
 import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
 import com.MM_CONNECT.api.profile.dto.OnboardingResponse;
+import com.MM_CONNECT.api.profile.contact.ContactDetails;
 import com.MM_CONNECT.api.verification.MemberVerificationService;
 import org.springframework.stereotype.Service;
 import java.util.UUID;
@@ -14,11 +15,11 @@ public class OnboardingManagerService {
         this.verification = verification;
     }
 
-    public OnboardingResponse finalizeSetup(UUID userId, OnboardingRequest request) {
-        return verification.submit(userId, request, true);
+    public OnboardingResponse finalizeSetup(UUID userId, OnboardingRequest request, ContactDetails contacts) {
+        return verification.submitInitial(userId, request, contacts);
     }
 
     public OnboardingResponse updateExistingProfile(UUID userId, OnboardingRequest request) {
-        return verification.submit(userId, request, false);
+        return verification.submitEdit(userId, request);
     }
 }

@@ -49,6 +49,7 @@ public class ProfilePhoto {
     public String getVisibility() { return visibility; }
     public String getModerationStatus() { return moderationStatus; }
     public boolean isPrimary() { return isPrimary; }
+    void setPrimary(boolean primary) { this.isPrimary = primary; }
 
     public void decideModeration(ModerationDecision decision) {
         moderationStatus = decision.name();

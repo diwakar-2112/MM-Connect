@@ -35,7 +35,7 @@ class PhotoUploadServiceTests {
         photos = mock(ProfilePhotoRepository.class);
         users = mock(UserRepository.class);
         when(users.findByIdForUpdate(userId)).thenReturn(Optional.of(new User()));
-        service = new PhotoUploadService(presigner, photos, users);
+        service = new PhotoUploadService(presigner, photos, users, mock(PhotoRemovalQueue.class));
         ReflectionTestUtils.setField(service, "bucketName", "test-profile-photos");
     }
 

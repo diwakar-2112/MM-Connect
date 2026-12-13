@@ -1,6 +1,6 @@
 package com.MM_CONNECT.api.profile;
 
-import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
+import com.MM_CONNECT.api.profile.dto.CompleteOnboardingRequest;
 import com.MM_CONNECT.api.profile.dto.OnboardingResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -26,9 +26,9 @@ public class OnboardingController {
     @PostMapping("/complete")
     public ResponseEntity<OnboardingResponse> completeSetup(
             @AuthenticationPrincipal UUID userId, // Automatically injected from the secure JWT!
-            @Valid @RequestBody OnboardingRequest payload) {
+            @Valid @RequestBody CompleteOnboardingRequest payload) {
 
-        OnboardingResponse result = onboardingManagerService.finalizeSetup(userId, payload);
+        OnboardingResponse result = onboardingManagerService.finalizeSetup(userId, payload.biodata(), payload.contactDetails());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }

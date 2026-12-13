@@ -62,7 +62,7 @@ public class ProfileController {
 
         for (ProfilePhoto photo : myPhotos) {
             String tempUrl = photoUploadService.generatePresignedGetUrl(photo.getStorageKey());
-            photoDtos.add(new PhotoViewDto(tempUrl, photo.isPrimary()));
+            photoDtos.add(new PhotoViewDto(photo.getId(), tempUrl, photo.isPrimary(), photo.getModerationStatus()));
         }
 
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(new MyProfileResponse(profile, prefs, photoDtos));

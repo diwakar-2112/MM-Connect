@@ -4,8 +4,11 @@ import com.MM_CONNECT.api.auth.User;
 import com.MM_CONNECT.api.auth.UserRepository;
 import com.MM_CONNECT.api.profile.Profile;
 import com.MM_CONNECT.api.profile.ProfileRepository;
+import com.MM_CONNECT.api.profile.contact.ContactDetails;
+import com.MM_CONNECT.api.profile.contact.ContactDetailsService;
 import com.MM_CONNECT.api.verification.MemberAccessService;
 import com.MM_CONNECT.api.matching.UserInteractionRepository;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,16 +35,18 @@ public class ConnectionController {
     private final UserRepository userRepository;
     private final MemberAccessService access;
     private final UserInteractionRepository interactions;
+    private final ContactDetailsService contacts;
 
     public ConnectionController(ConnectionRequestRepository connectionRepository,
                                 ProfileRepository profileRepository,
                                 UserRepository userRepository, MemberAccessService access,
-                                UserInteractionRepository interactions) {
+                                UserInteractionRepository interactions, ContactDetailsService contacts) {
         this.connectionRepository = connectionRepository;
         this.profileRepository = profileRepository;
         this.userRepository = userRepository;
         this.access = access;
         this.interactions = interactions;
+        this.contacts = contacts;
     }
 
     // --- DTOs ---
@@ -206,12 +211,13 @@ public class ConnectionController {
         Profile partnerProfile = profileRepository.findById(partnerId).orElse(null);
         String name = (partnerProfile != null) ? partnerProfile.getFullName() : "Member";
 
-        return ResponseEntity.ok(new ContactRevealDto(
+        var personal = contacts.findSaved(partnerId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ContactRevealDto(
                 req.getId(),
                 partnerId,
                 name,
-                partnerUser.getPhoneNumber(),
-                partnerUser.getEmail()
+                personal.map(ContactDetails::phoneNumber).orElseGet(partnerUser::getPhoneNumber),
+                personal.map(ContactDetails::email).orElseGet(partnerUser::getEmail)
         ));
     }
 

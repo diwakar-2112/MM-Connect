@@ -4,6 +4,7 @@ import com.MM_CONNECT.api.auth.User;
 import com.MM_CONNECT.api.auth.UserRepository;
 import com.MM_CONNECT.api.media.PhotoUploadService;
 import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
+import com.MM_CONNECT.api.media.ProfilePhotoGallery;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
 import com.MM_CONNECT.api.profile.ProfileWriter;
 import com.MM_CONNECT.api.verification.*;
@@ -27,10 +28,12 @@ public class AdminVerificationService {
     private final AuditEventRepository audit;
     private final ProfilePhotoRepository photos;
     private final PhotoUploadService storage;
+    private final ProfilePhotoGallery gallery;
 
     public AdminVerificationService(StaffAccessService access, UserRepository users,
             ProfileReviewRepository reviews, ReviewPayloadCodec codec, ProfileWriter writer,
-            AuditEventRepository audit, ProfilePhotoRepository photos, PhotoUploadService storage) {
+            AuditEventRepository audit, ProfilePhotoRepository photos, PhotoUploadService storage,
+            ProfilePhotoGallery gallery) {
         this.access = access;
         this.users = users;
         this.reviews = reviews;
@@ -39,6 +42,7 @@ public class AdminVerificationService {
         this.audit = audit;
         this.photos = photos;
         this.storage = storage;
+        this.gallery = gallery;
     }
 
     @Transactional(readOnly = true)
@@ -83,6 +87,7 @@ public class AdminVerificationService {
             throw error;
         }
         photo.decideModeration(decision);
+        gallery.reconcilePrimaryAfterModeration(userId);
         audit.save(new AuditEvent(actorId, userId, reviewId, photoId, "PHOTO_" + decision.name()));
         return new VerificationDtos.PhotoDecisionResult(photoId, photo.getModerationStatus());
     }

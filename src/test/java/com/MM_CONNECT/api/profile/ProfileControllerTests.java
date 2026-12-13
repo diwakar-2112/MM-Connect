@@ -12,6 +12,7 @@ import com.MM_CONNECT.api.profile.dto.OnboardingRequest;
 import com.MM_CONNECT.api.profile.dto.OnboardingResponse;
 import com.MM_CONNECT.api.profile.dto.Qualification;
 import com.MM_CONNECT.api.profile.dto.SiblingDetail;
+import com.MM_CONNECT.api.profile.contact.ContactDetails;
 import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityField;
 import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityService;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 class ProfileControllerTests {
+
+    private static final ContactDetails PERSONAL_CONTACT = new ContactDetails("personal@example.test", "+12025550100");
 
     private static final String PROFILE_PAYLOAD = """
             {
@@ -228,16 +231,16 @@ class ProfileControllerTests {
     void bothProfileWriteRoutesAcceptLegacySalaryRangeLabels() throws Exception {
         String payload = PROFILE_PAYLOAD.formatted("{\"annualIncomeInr\": \"7-8 LPA\"}");
         var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
-        when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
+        when(onboarding.finalizeSetup(eq(viewerId), any(), eq(PERSONAL_CONTACT))).thenReturn(response);
         when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
 
-        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(withContact(payload)))
                 .andExpect(status().isCreated());
         mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON).content(payload))
                 .andExpect(status().isOk());
         verify(onboarding).finalizeSetup(eq(viewerId), argThat(request ->
                 request.educationAndCareer().annualIncomeInr() == null
-                        && "7-8 LPA".equals(request.educationAndCareer().annualIncomeRange())));
+                        && "7-8 LPA".equals(request.educationAndCareer().annualIncomeRange())), eq(PERSONAL_CONTACT));
         verify(onboarding).updateExistingProfile(eq(viewerId), argThat(request ->
                 request.educationAndCareer().annualIncomeInr() == null
                         && "7-8 LPA".equals(request.educationAndCareer().annualIncomeRange())));
@@ -253,16 +256,16 @@ class ProfileControllerTests {
                 }
                 """);
         var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
-        when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
+        when(onboarding.finalizeSetup(eq(viewerId), any(), eq(PERSONAL_CONTACT))).thenReturn(response);
         when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
 
-        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(withContact(payload)))
                 .andExpect(status().isCreated());
         mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON).content(payload))
                 .andExpect(status().isOk());
 
         var submitted = ArgumentCaptor.forClass(OnboardingRequest.class);
-        verify(onboarding).finalizeSetup(eq(viewerId), submitted.capture());
+        verify(onboarding).finalizeSetup(eq(viewerId), submitted.capture(), eq(PERSONAL_CONTACT));
         var request = submitted.getValue();
         verify(onboarding).updateExistingProfile(viewerId, request);
         var education = request.educationAndCareer();
@@ -284,7 +287,7 @@ class ProfileControllerTests {
                 "{\"qualifications\": [{\"level\": \"MASTERS\"}]}",
                 "{\"graduation\": {\"institutionName\": \"Example\", \"scoreType\": \"MARKS\", \"scoreValue\": \"45\"}}")) {
             mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON)
-                            .content(PROFILE_PAYLOAD.formatted(education)))
+                            .content(withContact(PROFILE_PAYLOAD.formatted(education))))
                     .andExpect(status().isBadRequest());
         }
         verifyNoInteractions(onboarding);
@@ -307,16 +310,16 @@ class ProfileControllerTests {
                                   "specialization": "Electronics", "status": "PURSUING"}}]}
                 """);
         var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
-        when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
+        when(onboarding.finalizeSetup(eq(viewerId), any(), eq(PERSONAL_CONTACT))).thenReturn(response);
         when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
 
-        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(withContact(payload)))
                 .andExpect(status().isCreated());
         mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON).content(payload))
                 .andExpect(status().isOk());
 
         var submitted = ArgumentCaptor.forClass(OnboardingRequest.class);
-        verify(onboarding).finalizeSetup(eq(viewerId), submitted.capture());
+        verify(onboarding).finalizeSetup(eq(viewerId), submitted.capture(), eq(PERSONAL_CONTACT));
         var request = submitted.getValue();
         verify(onboarding).updateExistingProfile(viewerId, request);
         var education = request.educationAndCareer();
@@ -397,16 +400,16 @@ class ProfileControllerTests {
                                     {"relation": "SISTER", "name": "Example Sister", "occupation": "Teacher"}]}
                 """);
         var response = new OnboardingResponse("Submitted", viewerId, "UNDER_REVIEW", false);
-        when(onboarding.finalizeSetup(eq(viewerId), any())).thenReturn(response);
+        when(onboarding.finalizeSetup(eq(viewerId), any(), eq(PERSONAL_CONTACT))).thenReturn(response);
         when(onboarding.updateExistingProfile(eq(viewerId), any())).thenReturn(response);
 
-        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+        mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(withContact(payload)))
                 .andExpect(status().isCreated());
         mvc.perform(put("/v1/profiles/me").contentType(MediaType.APPLICATION_JSON).content(payload))
                 .andExpect(status().isOk());
 
         var captured = ArgumentCaptor.forClass(OnboardingRequest.class);
-        verify(onboarding).finalizeSetup(eq(viewerId), captured.capture());
+        verify(onboarding).finalizeSetup(eq(viewerId), captured.capture(), eq(PERSONAL_CONTACT));
         var request = captured.getValue();
         verify(onboarding).updateExistingProfile(viewerId, request);
         assertEquals("Example Father", request.locationAndFamily().fatherName());
@@ -422,7 +425,7 @@ class ProfileControllerTests {
                 "[{\"relation\": \"COUSIN\", \"name\": \"Example\"}]", "[null]")) {
             String payload = PROFILE_PAYLOAD.formatted("{}").replace("{\"currentCity\": \"Pune\"}",
                     "{\"currentCity\": \"Pune\", \"siblingDetails\": " + entries + "}");
-            mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(payload))
+            mvc.perform(post("/v1/onboarding/complete").contentType(MediaType.APPLICATION_JSON).content(withContact(payload)))
                     .andExpect(status().isBadRequest());
         }
         verifyNoInteractions(onboarding);
@@ -449,6 +452,13 @@ class ProfileControllerTests {
                 .andExpect(jsonPath("$.profileDetails.siblingDetails[0].education.degree").value("B.Tech"))
                 .andExpect(jsonPath("$.profileDetails.siblingDetails[0].currentActivity").value("STUDYING"))
                 .andExpect(jsonPath("$.profileDetails.siblingDetails[0].occupation").doesNotExist());
+    }
+
+    private static String withContact(String biodata) {
+        return """
+                {"contactDetails": {"email": "%s", "phoneNumber": "%s"},
+                """.formatted(PERSONAL_CONTACT.email(), PERSONAL_CONTACT.phoneNumber())
+                + biodata.stripLeading().substring(1);
     }
 
     @Test
