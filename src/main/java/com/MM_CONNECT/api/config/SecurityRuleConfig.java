@@ -118,6 +118,7 @@ public class SecurityRuleConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
                         .requestMatchers(HttpMethod.POST, "/v1/account/deletion", "/v1/account/deletion/otp/**").hasRole("USER")
+                        .requestMatchers("/v1/push/devices", "/v1/push/devices/**").hasRole("USER")
 
                         // Allow these endpoints without authentication
                         .requestMatchers("/v1/auth/**").permitAll()

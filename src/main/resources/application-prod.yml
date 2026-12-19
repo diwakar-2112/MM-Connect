@@ -68,6 +68,12 @@ security:
 firebase:
   credentials-location: file:/run/secrets/firebase-admin.json
 
+app:
+  push-notifications:
+    enabled: ${PUSH_NOTIFICATIONS_ENABLED:false}
+    firebase-project-id: ${PUSH_FIREBASE_PROJECT_ID:}
+    android-package-name: ${PUSH_ANDROID_PACKAGE_NAME:}
+
 cloud:
   storage:
     endpoint: ${S3_ENDPOINT:}

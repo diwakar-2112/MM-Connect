@@ -92,6 +92,20 @@ network is internal. Retain cloud firewall rules and review Docker/host rules to
 Do not add a public database port just to connect DBeaver; use an authorized SSH
 tunnel or `docker compose exec` for a later administrative task.
 
+## Android push on Lightsail
+
+Push defaults to off. The existing mounted Firebase service-account JSON must
+belong to the configured push project. In the Google project, verify that the
+FCM HTTP v1 API is enabled and the service account has
+`cloudmessaging.messages.create`.
+
+Keep `PUSH_NOTIFICATIONS_ENABLED=false` during deployment preparation. With an
+FCM-enabled Android test build ready, set `PUSH_FIREBASE_PROJECT_ID=mm-connect-255c4`,
+`PUSH_ANDROID_PACKAGE_NAME=com.milan.matrimony`, and
+`PUSH_NOTIFICATIONS_ENABLED=true` in the private runtime environment. The app
+uses the existing Firebase credential mount and Flyway applies V21. Check the
+packaged deployment and a real registered Android device before promoting it.
+
 ## Data, memory and rollback
 
 - PostgreSQL volume is persistent. **Never use `down -v`** on data you want to
