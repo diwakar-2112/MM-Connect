@@ -17,6 +17,8 @@ import com.MM_CONNECT.api.config.version.AppVersionService;
 import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
 import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityController;
 import com.MM_CONNECT.api.profile.visibility.ProfileVisibilityService;
+import com.MM_CONNECT.api.push.PushDeviceController;
+import com.MM_CONNECT.api.push.PushDeviceService;
 import com.MM_CONNECT.api.verification.VerificationDtos.PhotoDecisionResult;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.AfterEach;
@@ -39,9 +41,11 @@ import java.util.List;
 import java.util.Map;
 import java.time.Instant;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
@@ -62,12 +66,14 @@ class AdminSecurityTests {
     @EnableWebMvc
     @Import({SecurityRuleConfig.class, StaffSecurityConfig.class, GlobalExceptionHandler.class,
             StaffBootstrapRunner.class, AppVersionController.class, AppVersionService.class,
-            AccountDeletionController.class, EmailOtpController.class, ProfileVisibilityController.class})
+            AccountDeletionController.class, EmailOtpController.class, ProfileVisibilityController.class,
+            PushDeviceController.class})
     static class TestConfig {
         @Bean UserRepository users() { return mock(UserRepository.class); }
         @Bean StaffAccountRepository staffAccounts() { return mock(StaffAccountRepository.class); }
         @Bean AppVersionPolicyRepository appVersionPolicies() { return mock(AppVersionPolicyRepository.class); }
         @Bean ProfileVisibilityService profileVisibility() { return mock(ProfileVisibilityService.class); }
+        @Bean PushDeviceService pushDevices() { return mock(PushDeviceService.class); }
         @Bean StaffAuthService staffAuth() { return mock(StaffAuthService.class); }
         @Bean StaffAuthController staffController(StaffAuthService auth) { return new StaffAuthController(auth); }
         @Bean AppAuthService appAuth() { return mock(AppAuthService.class); }
@@ -104,6 +110,7 @@ class AdminSecurityTests {
                 "security.jwt.secret-key=TEST_ONLY_signing_key_for_isolated_security_tests",
                 "security.jwt.access-token-expiration-minutes=15",
                 "security.jwt.refresh-token-expiration-days=30",
+                "app.push-notifications.enabled=true",
                 "auth.email-otp.enabled=true");
         context.register(TestConfig.class);
         context.refresh();
@@ -123,6 +130,39 @@ class AdminSecurityTests {
 
     @AfterEach
     void close() { if (context != null) context.close(); }
+
+    @Test
+    void pushDeviceRoutesRequireAMemberSessionAndUseTheAuthenticatedMemberId() throws Exception {
+        var devices = context.getBean(PushDeviceService.class);
+        String route = "/v1/push/devices";
+        String payload = "{\"installationId\":\"test_installation-id\"}";
+        UUID deviceId = UUID.randomUUID();
+        mvc.perform(put(route).contentType("application/json").content(payload))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete(route + "/" + deviceId)).andExpect(status().isUnauthorized());
+
+        user.setRole("ROLE_ADMIN");
+        String staff = "Bearer " + jwt.generateAccessToken(user);
+        mvc.perform(put(route).header("Authorization", staff).contentType("application/json").content(payload))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete(route + "/" + deviceId).header("Authorization", staff))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(devices);
+
+        user.setRole("ROLE_USER");
+        String member = "Bearer " + jwt.generateAccessToken(user);
+        mvc.perform(put(route).header("Authorization", member).contentType("application/json")
+                        .content("{\"installationId\":\"invalid fid\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(devices);
+        when(devices.register(user.getId(), "test_installation-id")).thenReturn(deviceId);
+        mvc.perform(put(route).header("Authorization", member).contentType("application/json").content(payload))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.deviceId").value(deviceId.toString()));
+        mvc.perform(delete(route + "/" + deviceId).header("Authorization", member)).andExpect(status().isNoContent());
+        verify(devices).unregister(user.getId(), deviceId);
+    }
 
     @Test
     void emailOtpEndpointsArePublicAndRequireValidInput() throws Exception {

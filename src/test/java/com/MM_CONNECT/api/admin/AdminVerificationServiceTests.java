@@ -8,6 +8,8 @@ import com.MM_CONNECT.api.media.ProfilePhoto.ModerationDecision;
 import com.MM_CONNECT.api.media.ProfilePhotoRepository;
 import com.MM_CONNECT.api.media.ProfilePhotoGallery;
 import com.MM_CONNECT.api.profile.ProfileWriter;
+import com.MM_CONNECT.api.push.PushEvent;
+import com.MM_CONNECT.api.push.PushNotificationQueue;
 import com.MM_CONNECT.api.verification.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +34,7 @@ class AdminVerificationServiceTests {
     private ProfilePhotoRepository photos;
     private ProfileWriter writer;
     private AuditEventRepository audit;
+    private PushNotificationQueue pushNotifications;
     private AdminVerificationService service;
     private StaffAccessService access;
     private User actor;
@@ -46,6 +49,7 @@ class AdminVerificationServiceTests {
         photos = mock(ProfilePhotoRepository.class);
         writer = mock(ProfileWriter.class);
         audit = mock(AuditEventRepository.class);
+        pushNotifications = mock(PushNotificationQueue.class);
         access = new StaffAccessService(users);
         actor = new User(); actor.setId(actorId); actor.setRole("ROLE_ADMIN");
         member = new User(); member.setId(memberId);
@@ -56,7 +60,7 @@ class AdminVerificationServiceTests {
         when(reviews.findReviewUserId(reviewId)).thenReturn(Optional.of(memberId));
         when(reviews.findById(reviewId)).thenReturn(Optional.of(review));
         service = new AdminVerificationService(access, users, reviews, codec, writer, audit,
-                photos, mock(PhotoUploadService.class), mock(ProfilePhotoGallery.class));
+                photos, mock(PhotoUploadService.class), mock(ProfilePhotoGallery.class), pushNotifications);
     }
 
     @ParameterizedTest
@@ -70,6 +74,7 @@ class AdminVerificationServiceTests {
         verifyNoInteractions(photos);
         verify(writer).write(memberId, MemberVerificationServiceTests.payload(), true);
         verify(audit).save(any(AuditEvent.class));
+        verify(pushNotifications).enqueue(memberId, PushEvent.PROFILE_APPROVED, reviewId);
         var order = inOrder(users, reviews);
         order.verify(users).findById(actorId);
         order.verify(reviews).findReviewUserId(reviewId);
@@ -86,6 +91,7 @@ class AdminVerificationServiceTests {
         assertTrue(member.isVerified());
         assertEquals(first, member.getFirstApprovedAt());
         assertEquals("Please correct your city.", review.getMemberFeedback());
+        verify(pushNotifications).enqueue(memberId, PushEvent.PROFILE_CHANGES_REQUIRED, reviewId);
         verifyNoInteractions(writer);
     }
 
@@ -97,7 +103,7 @@ class AdminVerificationServiceTests {
         assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
                 () -> service.decide(actorId, reviewId, 0, ReviewStatus.APPROVED, null)).getStatusCode());
         assertFalse(member.isVerified());
-        verifyNoInteractions(writer, audit);
+        verifyNoInteractions(writer, audit, pushNotifications);
     }
 
     @Test
